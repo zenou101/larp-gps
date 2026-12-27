@@ -65,9 +65,20 @@ class AndroidMockSink(private val context: Context) : LocationSink {
 
     override fun push(fix: Fix) {
         check(active.isNotEmpty()) { "Mock providers are not open" }
-        if (!manager.isLocationEnabled) throw IllegalStateException("Location is turned off. Turn on Location and try again.")
-        for (name in active) manager.setTestProviderLocation(name, location(name, fix))
-        if (fusedOn) fused.setMockLocation(location("fused", fix))
+        if (!manager.isLocationEnabled) throw LocationOffException()
+        val lost = active.filter { name ->
+            try {
+                manager.setTestProviderLocation(name, location(name, fix))
+                false
+            } catch (e: Exception) {
+                // Losing a secondary provider should not end a session that GPS is still serving.
+                if (e is SecurityException || name == LocationManager.GPS_PROVIDER) throw e
+                Log.w(TAG, "$name stopped accepting locations", e)
+                true
+            }
+        }
+        active -= lost.toSet()
+        if (fusedOn) runCatching { fused.setMockLocation(location("fused", fix)) }
     }
 
     private fun location(provider: String, fix: Fix) = Location(provider).apply {
@@ -100,10 +111,10 @@ class AndroidMockSink(private val context: Context) : LocationSink {
 
         fun isMockAuthorized(context: Context): Boolean = runCatching {
             val ops = context.getSystemService(AppOpsManager::class.java)
+            @Suppress("DEPRECATION") // The replacement needs a newer API level than this app supports.
             val mode = if (Build.VERSION.SDK_INT >= 29) {
                 ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_MOCK_LOCATION, Process.myUid(), context.packageName)
             } else {
-                @Suppress("DEPRECATION")
                 ops.checkOpNoThrow(AppOpsManager.OPSTR_MOCK_LOCATION, Process.myUid(), context.packageName)
             }
             mode == AppOpsManager.MODE_ALLOWED

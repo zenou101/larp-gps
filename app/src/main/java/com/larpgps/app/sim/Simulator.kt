@@ -27,7 +27,11 @@ data class SimState(
     val accuracy: Float = 4f,
 ) {
     val running get() = status == Status.ACTIVE || status == Status.PAUSED
+    /** On the way along a route, around an area or towards a point. */
+    val travelling get() = running && motion != Motion.Hold
 }
+
+class LocationOffException : IllegalStateException("Location is turned off")
 
 /** Where simulated fixes go. Implementations throw when the platform rejects them. */
 interface LocationSink {
@@ -44,13 +48,16 @@ class Simulator(
     private val sink: LocationSink,
     private val wallClock: () -> Long = System::currentTimeMillis,
     private val monotonic: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val onError: (Exception) -> Unit = {},
+    /** Receives the place where a journey was stopped. */
+    private val onStopped: (GeoPoint) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(SimState())
     val state: StateFlow<SimState> = _state.asStateFlow()
 
     @Volatile var stick = Stick()
-    var deadZone = 0.12
-    var sensitivity = 1.0
+    @Volatile var deadZone = 0.12
+    @Volatile var sensitivity = 1.0
     private var stickSpeed = 0.0
     private var stickBearing = 0.0
 
@@ -80,6 +87,7 @@ class Simulator(
     @Synchronized
     fun teleport(point: GeoPoint, name: String) {
         if (!_state.value.running || !point.isValid) return
+        stick = Stick(); stickSpeed = 0.0
         _state.value = _state.value.copy(status = Status.ACTIVE, mode = Mode.TELEPORT, fix = Fix(point), name = name,
             motion = Motion.Hold, routeLength = 0.0, routeTravelled = 0.0, destination = point)
         emit()
@@ -88,6 +96,7 @@ class Simulator(
     @Synchronized
     fun moveTo(point: GeoPoint, name: String) {
         if (!_state.value.running || !point.isValid) return
+        stick = Stick(); stickSpeed = 0.0
         _state.value = _state.value.copy(status = Status.ACTIVE, mode = Mode.MOVE, name = name,
             motion = Motion.Toward(point), routeLength = 0.0, routeTravelled = 0.0, destination = point)
     }
@@ -129,8 +138,7 @@ class Simulator(
         var s = _state.value
         if (!s.running) return
         if (s.endsAt?.let { monotonic() >= it } == true) {
-            stop()
-            _state.value = _state.value.copy(endedByTimer = true)
+            stop(byTimer = true)
             return
         }
         val fix = s.fix ?: return
@@ -143,7 +151,7 @@ class Simulator(
                 // The joystick takes over from any automatic movement.
                 val point = Geo.destination(fix.point, stickBearing, stickSpeed * dt)
                 s = s.copy(mode = Mode.JOYSTICK, motion = Motion.Hold, routeLength = 0.0, routeTravelled = 0.0,
-                    fix = Fix(point, stickBearing, stickSpeed, fix.altitude))
+                    fix = Fix(point, stickBearing, stickSpeed))
             } else {
                 val step = MotionEngine.advance(fix, s.motion, s.speedMps, dt)
                 val travelled = when (val m = step.motion) {
@@ -157,11 +165,31 @@ class Simulator(
         emit()
     }
 
+    /**
+     * The Stop button: a journey ends where it is and the phone stays there. Returns true in that case.
+     * With nothing travelling, the simulation itself stops and the real GPS returns.
+     */
     @Synchronized
-    fun stop() {
+    fun stopHere(): Boolean {
+        val s = _state.value
+        val fix = s.fix
+        if (!s.travelling || fix == null) { stop(); return false }
+        stick = Stick(); stickSpeed = 0.0
+        _state.value = s.copy(status = Status.ACTIVE, mode = Mode.TELEPORT, fix = fix.copy(speed = 0.0), name = STOPPED_NAME,
+            motion = Motion.Hold, routeLength = 0.0, routeTravelled = 0.0, destination = fix.point)
+        emit()
+        onStopped(fix.point)
+        return true
+    }
+
+    /** Published in one step, so observers can tell a timer ending from a manual stop. */
+    @Synchronized
+    fun stop(byTimer: Boolean = false) {
+        val last = _state.value
         stick = Stick(); stickSpeed = 0.0
         runCatching { sink.close() }
-        _state.value = SimState(speedMps = _state.value.speedMps)
+        if (last.running && last.fix != null && (last.mode == Mode.ROUTE || last.mode == Mode.AREA)) onStopped(last.fix.point)
+        _state.value = SimState(speedMps = _state.value.speedMps, endedByTimer = byTimer)
     }
 
     /** Stops providers and records why, so the UI never shows a success that did not happen. */
@@ -189,9 +217,14 @@ class Simulator(
 
     private fun clamp(mps: Double) = if (mps.isFinite()) mps.coerceIn(MIN_SPEED_MPS, MAX_SPEED_MPS) else SpeedProfile.WALK.mps
 
-    private fun explain(e: Exception) = if (e is SecurityException) {
-        "Larp GPS is not the selected mock location app. Choose it in Developer options."
-    } else {
-        "Android rejected the location update: ${e.message ?: e.javaClass.simpleName}"
+    private fun explain(e: Exception): String {
+        onError(e)
+        return when (e) {
+            is SecurityException -> "Larp GPS is not the selected mock location app. Choose it in Developer options."
+            is LocationOffException -> "Location is turned off on this phone. Turn it on, then start again."
+            else -> "Android did not accept the simulated location. Run the check in Settings › Diagnostics."
+        }
     }
+
+    companion object { const val STOPPED_NAME = "Where you stopped" }
 }

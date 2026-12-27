@@ -5,11 +5,11 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.provider.Settings.canDrawOverlays
-import android.util.Log
 import android.view.*
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.larpgps.app.core.Stick
+import com.larpgps.app.data.ErrorLog
 import com.larpgps.app.data.Settings
 import com.larpgps.app.data.ThemeId
 import com.larpgps.app.data.Themes
@@ -26,18 +26,20 @@ class OverlayJoystick(private val context: Context) {
     private var palette = Themes.palette(ThemeId.AMETHYST, 0, true)
     private var speedLabel: TextView? = null
     private var pauseButton: TextView? = null
+    private var stopButton: TextView? = null
 
     private val density get() = context.resources.displayMetrics.density
     private fun px(dp: Float) = (dp * density).roundToInt()
 
     fun sync(state: SimState, config: Settings) {
         if (!config.overlayEnabled || !state.running || !canDrawOverlays(context) || context.larp.appVisible) return remove()
-        val key = "${config.overlayCollapsed}|${config.overlayControls}|${config.overlaySize}|${config.palette}"
+        val key = "${config.overlayCollapsed}|${config.overlayControls}|${config.overlaySize}|${config.palette}|${context.resources.displayMetrics.widthPixels}"
         palette = config.palette
-        if (key != builtFor) { remove(); build(config); builtFor = key }
+        if (key != builtFor) { remove(); build(config); builtFor = if (root != null) key else "" }
         root?.alpha = config.overlayOpacity.coerceIn(0.3f, 1f)
         speedLabel?.text = config.unit.format(state.speedMps)
         pauseButton?.text = if (state.status == Status.PAUSED) "Resume" else "Pause"
+        stopButton?.text = if (state.travelling) "Stop here" else "Stop"
     }
 
     fun remove() {
@@ -99,6 +101,7 @@ class OverlayJoystick(private val context: Context) {
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         speedLabel = null
         pauseButton = null
+        stopButton = null
         if (config.overlayCollapsed) {
             val bubble = button("◎", "Expand floating joystick") {}.apply { textSize = 22f; minWidth = px(52f); minHeight = px(52f) }
             drag(bubble) { app.settings.update { it.copy(overlayCollapsed = false) } }
@@ -113,6 +116,7 @@ class OverlayJoystick(private val context: Context) {
             ))
             val stick = JoystickView(context).apply {
                 haptics = config.haptics
+                springy = !config.reducedMotion
                 palette = config.palette
                 onMove = { x, y -> app.simulator.stick = Stick(x.toDouble(), y.toDouble()) }
             }
@@ -130,7 +134,9 @@ class OverlayJoystick(private val context: Context) {
                     if (app.simulator.state.value.status == Status.PAUSED) app.simulator.resume() else app.simulator.pause()
                 }
                 pauseButton = pause
-                box.addView(row(pause, button("Stop", "Stop simulation") { app.simulator.stop() }.apply { setTextColor(0xFFF87171.toInt()) }))
+                val stop = button("Stop", "Stop") { app.simulator.stopHere() }.apply { setTextColor(0xFFF87171.toInt()) }
+                stopButton = stop
+                box.addView(row(pause, stop))
             }
         }
         val layout = WindowManager.LayoutParams(
@@ -139,12 +145,17 @@ class OverlayJoystick(private val context: Context) {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START; x = config.overlayX; y = config.overlayY }
+        // Saved in one orientation, the position can be off screen in the other.
+        val screen = context.resources.displayMetrics
+        box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        layout.x = layout.x.coerceIn(0, (screen.widthPixels - box.measuredWidth).coerceAtLeast(0))
+        layout.y = layout.y.coerceIn(0, (screen.heightPixels - box.measuredHeight - px(96f)).coerceAtLeast(0))
         try {
             windows.addView(box, layout)
             root = box
             params = layout
         } catch (e: Exception) {
-            Log.w("Overlay", "Could not add overlay", e)
+            ErrorLog.add("Floating joystick", e)
         }
     }
 }

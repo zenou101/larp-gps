@@ -7,7 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -25,6 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -36,7 +41,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun AppRoot(vm: MainViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    LarpTheme(settings.look()) {
+    val appContext = LocalContext.current
+    val lite = remember { Device.lite(appContext) }
+    LarpTheme(settings.look(lite)) {
         Surface(Modifier.fillMaxSize(), color = LocalLook.current.background, contentColor = Ink) {
             val view = androidx.compose.ui.platform.LocalView.current
             val light = settings.palette.light
@@ -49,7 +56,7 @@ fun AppRoot(vm: MainViewModel) {
                     }
                 }
             }
-            if (settings.onboarded) Main(vm) else Onboarding(vm)
+            if (settings.onboarded && vm.setupStep == null) Main(vm) else Onboarding(vm)
         }
     }
 }
@@ -86,7 +93,10 @@ private fun Main(vm: MainViewModel) {
     map.onError = { mapError = it }
     map.onCamera = { view -> if (view != vm.settings.value.camera) vm.update { it.copy(camera = view) } }
 
+    // Settings can be changed while the app is away, so look again each time it returns.
+    var issue by remember { mutableStateOf(com.larpgps.app.sim.SimService.issue(context)) }
     LifecycleResumeEffect(ready, sim.running) {
+        issue = com.larpgps.app.sim.SimService.issue(context)
         if (!sim.running) vm.larp.lastRealLocation()?.let(map::showDevice)
         onPauseOrDispose {}
     }
@@ -124,15 +134,19 @@ private fun Main(vm: MainViewModel) {
 
     Box(Modifier.fillMaxSize()) {
         MapHost(map, settings, sim.fix?.point ?: settings.selection?.point)
-        val duration = (220 * settings.look().motion).toInt()
-        AnimatedContent(vm.tab, transitionSpec = { fadeIn(tween(duration)) togetherWith fadeOut(tween(duration)) }, label = "tabs") { tab ->
+        val motion = LocalLook.current.motion
+        AnimatedContent(vm.tab, transitionSpec = {
+            val side = if (targetState.ordinal > initialState.ordinal) 1 else -1
+            val time = (240 * motion).toInt()
+            (fadeIn(tween(time)) + slideInHorizontally(spring(1f, 500f)) { (it / 14 * side * motion).toInt() }) togetherWith fadeOut(tween(time / 2))
+        }, label = "tabs") { tab ->
             holder.SaveableStateProvider(tab) {
                 // Other tabs sit on an opaque layer that also stops touches reaching the map.
-                val cover = Modifier.fillMaxSize().background(LocalLook.current.background).clickable(interactionSource = null, indication = null) {}
+                val cover = Modifier.fillMaxSize().ambient().clickable(interactionSource = null, indication = null) {}
                 when (tab) {
-                    Tab.MAP -> MapScreen(vm, settings, sim, map, mapError, contentBottom,
+                    Tab.MAP -> MapScreen(vm, settings, sim, map, mapError, contentBottom, issue = issue,
                         onStart = { move -> withPermissions { vm.activate(move) } },
-                        onSetup = { vm.message = null; vm.larp.simulator.clearError(); vm.update { it.copy(onboarded = false) } })
+                        onSetup = { vm.message = null; vm.larp.simulator.clearError(); vm.setupStep = com.larpgps.app.sim.SimService.issue(context)?.step ?: 0 })
                     Tab.ROUTES -> Box(cover) { RoutesScreen(vm, contentBottom) { withPermissions { vm.startRoute() } } }
                     Tab.LIBRARY -> Box(cover) { LibraryScreen(vm, contentBottom) { route -> withPermissions { vm.play(route) } } }
                     Tab.SETTINGS -> Box(cover) { SettingsScreen(vm, contentBottom) }
@@ -143,7 +157,7 @@ private fun Main(vm: MainViewModel) {
         if (vm.tab != Tab.MAP) vm.message?.let {
             Banner(it, Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = contentBottom), onDismiss = { vm.message = null })
         }
-        NavBar(vm.tab, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 10.dp, end = 10.dp, bottom = navGap).widthIn(max = 560.dp)) { vm.tab = it }
+        NavBar(vm.tab, settings.updates.available(com.larpgps.app.BuildConfig.VERSION_NAME), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 10.dp, end = 10.dp, bottom = navGap).widthIn(max = 560.dp)) { vm.tab = it }
 
         vm.toast?.let { text ->
             LaunchedEffect(text) { delay(2600); vm.toast = null }
@@ -151,7 +165,9 @@ private fun Main(vm: MainViewModel) {
                 Text(text, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (vm.searchTarget != null) SearchScreen(vm)
+        AnimatedVisibility(vm.searchTarget != null,
+            enter = fadeIn(tween((180 * motion).toInt())) + slideInVertically(spring(1f, 500f)) { (it / 20 * motion).toInt() },
+            exit = fadeOut(tween((140 * motion).toInt()))) { SearchScreen(vm) }
         vm.confirm?.let { action ->
             AlertDialog(onDismissRequest = { vm.confirm = null }, title = { Text("Start simulation?") },
                 text = { Text("Apps on this phone will see the simulated location until you stop.") },
@@ -162,19 +178,42 @@ private fun Main(vm: MainViewModel) {
 }
 
 @Composable
-private fun NavBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit) {
-    val icons = mapOf(Tab.MAP to Icons.Map, Tab.ROUTES to Icons.Route, Tab.LIBRARY to Icons.Bookmark, Tab.SETTINGS to Icons.Sliders)
+internal fun NavBar(current: Tab, badge: Boolean, modifier: Modifier, onSelect: (Tab) -> Unit) {
     val look = LocalLook.current
-    Row(modifier.fillMaxWidth().glass(30.dp, 0.96f).padding(vertical = if (look.compact) 5.dp else 7.dp)) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val position by animateFloatAsState(current.ordinal.toFloat(), if (look.motion > 0f) spring(0.72f, 420f) else snap(), label = "indicator")
+    val pill = Accent.copy(alpha = if (look.palette.light) 0.12f else 0.2f)
+    Row(
+        modifier.fillMaxWidth().then(if (look.lite) Modifier else Modifier.shadow(18.dp, CircleShape)).glass(32.dp, 0.95f).padding(6.dp)
+            // Read while drawing, so the sliding highlight never recomposes the bar.
+            .drawBehind {
+                val w = size.width / Tab.entries.size
+                val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - w * (position + 1) else w * position
+                drawRoundRect(pill, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Size(w, size.height),
+                    androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+            },
+    ) {
         Tab.entries.forEach { tab ->
             val selected = tab == current
             val color by animateColorAsState(if (selected) AccentLight else Muted, label = "tint")
-            val bar by animateDpAsState(if (selected) 16.dp else 0.dp,
-                if (look.motion > 0f) spring(dampingRatio = 0.6f, stiffness = 400f) else snap(), label = "indicator")
-            Column(Modifier.weight(1f).selectable(selected, role = Role.Tab) { onSelect(tab) }.padding(vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(icons.getValue(tab), tab.label, Modifier.size(21.dp), color)
-                if (!look.compact) Text(tab.label, color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                Box(Modifier.padding(top = 2.dp).size(bar.coerceAtLeast(0.dp), 3.dp).clip(CircleShape).background(Accent))
+            val icon = when (tab) {
+                Tab.MAP -> if (selected) Icons.MapOn else Icons.Map
+                Tab.ROUTES -> if (selected) Icons.RouteOn else Icons.Route
+                Tab.LIBRARY -> if (selected) Icons.BookmarkOn else Icons.Bookmark
+                Tab.SETTINGS -> if (selected) Icons.SlidersOn else Icons.Sliders
+            }
+            Column(
+                Modifier.weight(1f).clip(CircleShape).selectable(selected, role = Role.Tab) {
+                    if (look.haptics && !selected) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
+                    onSelect(tab)
+                }.padding(vertical = if (look.compact) 10.dp else 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box {
+                    Icon(icon, tab.label, Modifier.size(22.dp), color)
+                    if (badge && tab == Tab.SETTINGS) Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(AccentLight))
+                }
+                if (!look.compact) Text(tab.label, Modifier.padding(top = 3.dp), color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
     }

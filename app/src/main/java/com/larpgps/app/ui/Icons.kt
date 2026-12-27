@@ -10,7 +10,8 @@ import androidx.compose.ui.unit.dp
 
 /** Original 24dp line icons sharing one stroke weight. */
 object Icons {
-    private fun icon(path: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+    private fun icon(path: String, fill: String? = null) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .apply { if (fill != null) addPath(addPathNodes(fill), fill = SolidColor(Color.White), fillAlpha = 0.28f) }
         .addPath(addPathNodes(path), stroke = SolidColor(Color.White), strokeLineWidth = 1.7f,
             strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         .build()
@@ -18,6 +19,20 @@ object Icons {
     val Map = icon("M3 6.5 L9 4 L15 6.5 L21 4 V17.5 L15 20 L9 17.5 L3 20 Z M9 4 V17.5 M15 6.5 V20")
     val Route = icon("M6 19 a2 2 0 1 0 0.01 0 M18 5 a2 2 0 1 0 0.01 0 M8 19 H15 a3 3 0 0 0 0 -6 H9 a3 3 0 0 1 0 -6 H16")
     val Bookmark = icon("M6 4 H18 V20 L12 15.5 L6 20 Z")
+    // Tinted versions for the selected tab.
+    private const val MAP = "M3 6.5 L9 4 L15 6.5 L21 4 V17.5 L15 20 L9 17.5 L3 20 Z"
+    val MapOn = icon("$MAP M9 4 V17.5 M15 6.5 V20", MAP)
+    val RouteOn = icon("M6 19 a2 2 0 1 0 0.01 0 M18 5 a2 2 0 1 0 0.01 0 M8 19 H15 a3 3 0 0 0 0 -6 H9 a3 3 0 0 1 0 -6 H16", "M6 15.5 a3.5 3.5 0 1 0 0.01 0 M18 1.5 a5.5 5.5 0 1 0 0.01 0")
+    val BookmarkOn = icon("M6 4 H18 V20 L12 15.5 L6 20 Z", "M6 4 H18 V20 L12 15.5 L6 20 Z")
+    val SlidersOn = icon("M4 7 H14 M18 7 H20 M16 5 V9 M4 17 H6 M10 17 H20 M8 15 V19 M4 12 H9 M13 12 H20 M11 10 V14", "M4 3.5 H20 V20.5 H4 Z")
+    val Phone = icon("M7.5 3 H16.5 V21 H7.5 Z M11 18 H13")
+    val Battery = icon("M3 8 H18 V16 H3 Z M20.5 10.5 V13.5 M6 10.5 V13.5 M9 10.5 V13.5")
+    val Palette = icon("M12 3.5 a8.5 8.5 0 1 0 0 17 c2 0 1 -2.5 2 -3.5 s6 1 6.5 -5 a8.5 8.5 0 0 0 -8.5 -8.5 Z M8 11 V11.1 M11 8 V8.1 M15 8.5 V8.6")
+    val Shield = icon("M12 3 L19.5 6 V11.5 C19.5 16 16.5 19.3 12 21 C7.5 19.3 4.5 16 4.5 11.5 V6 Z")
+    val Pulse = icon("M3 12 H7.5 L10 6 L14 18 L16.5 12 H21")
+    val Update = icon("M12 4 V15 M7.5 10.5 L12 15 L16.5 10.5 M5 19.5 H19")
+    val Info = icon("M12 3 a9 9 0 1 0 0.01 0 M12 11 V16 M12 7.7 V7.8")
+    val More = icon("M6 12 V12.1 M12 12 V12.1 M18 12 V12.1")
     val Clock = icon("M12 3 a9 9 0 1 0 0.01 0 M12 7.5 V12 L15.5 14")
     val Sliders = icon("M4 7 H14 M18 7 H20 M16 5 V9 M4 17 H6 M10 17 H20 M8 15 V19 M4 12 H9 M13 12 H20 M11 10 V14")
     val Search = icon("M11 4 a7 7 0 1 0 0.01 0 M16 16 L20.5 20.5")

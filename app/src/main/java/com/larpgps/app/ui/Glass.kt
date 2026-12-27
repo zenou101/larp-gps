@@ -17,7 +17,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -29,17 +34,61 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.larpgps.app.data.Themes
 
-/** Translucent panel with a hairline border and a soft top highlight. */
+/**
+ * Translucent panel: one draw pass with a soft sheen from above and a bright upper edge.
+ * There is no live blur, which Android cannot apply cheaply over a moving map.
+ */
 @Composable
 fun Modifier.glass(radius: Dp = 24.dp, alpha: Float = LocalLook.current.panelAlpha): Modifier {
-    val shape = RoundedCornerShape(radius)
-    return clip(shape)
-        .background(Elevated.copy(alpha = alpha))
-        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.04f), Color.Transparent)))
-        .border(1.dp, Brush.verticalGradient(listOf(AccentLight.copy(alpha = 0.22f * LocalLook.current.accent.coerceAtMost(1.5f)), Line)), shape)
+    val look = LocalLook.current
+    val fill = Elevated.copy(alpha = alpha)
+    val sheen = Color.White.copy(alpha = if (look.palette.light) 0.5f else 0.07f)
+    val rim = if (look.palette.light) Color.White else AccentLight.copy(alpha = (0.16f + 0.16f * look.accent).coerceAtMost(0.5f))
+    val edge = Line.copy(alpha = 0.75f)
+    return clip(RoundedCornerShape(radius))
+        .drawWithCache {
+            val corner = CornerRadius(radius.toPx().coerceAtMost(size.minDimension / 2))
+            val glow = Brush.verticalGradient(0f to sheen, 0.55f to Color.Transparent)
+            val border = Brush.verticalGradient(0f to rim, 0.5f to edge, 1f to edge)
+            val w = 1.dp.toPx()
+            val inner = CornerRadius((corner.x - w / 2).coerceAtLeast(0f))
+            onDrawBehind {
+                drawRect(fill)
+                if (!look.lite) drawRect(glow)
+                drawRoundRect(border, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), inner, style = Stroke(w))
+            }
+        }
         // Panels sit over the map: an empty handler stops taps falling through to it.
         .pointerInput(Unit) {}
+}
+
+/** Page background with one dim light source behind the title. Drawn once, never animated. */
+@Composable
+fun Modifier.ambient(): Modifier {
+    val look = LocalLook.current
+    val base = look.background
+    val light = Accent.copy(alpha = (if (look.palette.light) 0.07f else 0.13f) * look.accent.coerceAtMost(1.6f))
+    return drawWithCache {
+        val glow = Brush.radialGradient(listOf(light, Color.Transparent), Offset(size.width * 0.18f, -size.width * 0.12f), size.width.coerceAtLeast(1f))
+        onDrawBehind {
+            drawRect(base)
+            if (!look.lite) drawRect(glow)
+        }
+    }
+}
+
+/** The one bottom sheet style used everywhere. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, containerColor = Elevated, contentColor = Ink, scrimColor = Color.Black.copy(alpha = 0.5f),
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+        dragHandle = { Box(Modifier.padding(top = 12.dp, bottom = 14.dp).size(38.dp, 4.dp).clip(CircleShape).background(Ink.copy(alpha = 0.22f))) },
+        content = content,
+    )
 }
 
 @Composable
@@ -81,13 +130,13 @@ fun Pill(
     val accent = LocalLook.current.accent
     val shape = CircleShape
     val fill = when (kind) {
-        Kind.PRIMARY -> Brush.horizontalGradient(listOf(AccentDeep, Accent))
-        else -> SolidColor(Elevated.copy(alpha = 0.92f))
+        Kind.PRIMARY -> Brush.verticalGradient(listOf(AccentLight.compositeOver(Accent).let { lerp(Accent, it, 0.35f) }, AccentDeep.let { lerp(Accent, it, 0.75f) }))
+        else -> Brush.verticalGradient(listOf(Themes.blend(Elevated.toArgb(), Ink.toArgb(), 0.05f).let(::Color), Elevated))
     }
     val color = when (kind) { Kind.DANGER -> Danger; Kind.PRIMARY -> OnAccent; else -> Ink }
     Row(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = if (enabled) 1f else 0.4f }
-            .then(if (kind == Kind.PRIMARY && enabled) Modifier.shadow((10 * accent).dp, shape, ambientColor = Accent, spotColor = Accent) else Modifier)
+            .then(if (kind == Kind.PRIMARY && enabled && !LocalLook.current.lite) Modifier.shadow((9 * accent).dp, shape, ambientColor = Accent, spotColor = Accent) else Modifier)
             .clip(shape).background(fill)
             .border(1.dp, if (kind == Kind.PRIMARY) Color.White.copy(alpha = 0.2f) else Line, shape)
             .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = rememberTap(onClick))
@@ -141,7 +190,7 @@ fun Field(
                     inner()
                 }
                 if (value.isNotEmpty() && singleLine) {
-                    Icon(Icons.Close, "Clear $placeholder", Modifier.size(18.dp).clickable { onChange("") }, Muted)
+                    Icon(Icons.Close, "Clear $placeholder", Modifier.clip(CircleShape).clickable { onChange("") }.padding(6.dp).size(18.dp), Muted)
                 }
             }
         },
@@ -150,15 +199,16 @@ fun Field(
 
 @Composable
 fun ToggleRow(title: String, checked: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
+    val tap = rememberTap {}
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = { v -> tap(); onChange(v) }).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Muted)
         }
-        Switch(checked, null, colors = SwitchDefaults.colors(checkedTrackColor = AccentDeep, uncheckedTrackColor = Bg2, uncheckedBorderColor = Line))
+        Switch(checked, null, colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = OnAccent, uncheckedTrackColor = Bg2, uncheckedBorderColor = Line))
     }
 }
 
@@ -187,11 +237,18 @@ fun LinkRow(title: String, subtitle: String? = null, icon: ImageVector? = null, 
     }
 }
 
+/** Opaque grouping surface for lists. */
+@Composable
+fun Modifier.panel(): Modifier {
+    val shape = RoundedCornerShape(22.dp)
+    return clip(shape).background(Bg2).border(1.dp, Line.copy(alpha = 0.6f), shape)
+}
+
 @Composable
 fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Text(title.uppercase(), Modifier.padding(start = 4.dp, bottom = 6.dp, top = 14.dp), color = Muted, style = MaterialTheme.typography.labelSmall)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Bg2).border(1.dp, Line, RoundedCornerShape(20.dp)).padding(vertical = 4.dp), content = content)
+        if (title.isNotEmpty()) Text(title, Modifier.padding(start = 6.dp, bottom = 8.dp, top = 18.dp), color = Muted, style = MaterialTheme.typography.labelMedium)
+        Column(Modifier.fillMaxWidth().panel().padding(vertical = 4.dp), content = content)
     }
 }
 
@@ -220,7 +277,7 @@ fun Banner(message: String, modifier: Modifier = Modifier, color: Color = Danger
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Alert, null, Modifier.size(18.dp), color)
             Text(message, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall)
-            if (onDismiss != null) Icon(Icons.Close, "Dismiss message", Modifier.size(20.dp).clickable(onClick = onDismiss), Muted)
+            if (onDismiss != null) Icon(Icons.Close, "Dismiss message", Modifier.clip(CircleShape).clickable(onClick = onDismiss).padding(8.dp).size(18.dp), Muted)
         }
         if (action != null) Pill(action, Modifier.padding(top = 8.dp), onClick = onAction)
     }
@@ -243,4 +300,19 @@ fun TextPrompt(title: String, placeholder: String, initial: String = "", onDismi
         confirmButton = { TextButton({ onSave(text.trim()); onDismiss() }, enabled = text.isNotBlank()) { Text("Save") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel", color = Muted) } },
     )
+}
+
+/** Icon with a caption, for secondary actions that should not compete with the main button. */
+@Composable
+fun IconAction(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val scale = pressScale(source)
+    Column(
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.35f }.clip(RoundedCornerShape(18.dp))
+            .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = rememberTap(onClick)).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, Modifier.size(21.dp), AccentLight)
+        Text(label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
 }

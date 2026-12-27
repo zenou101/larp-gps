@@ -52,6 +52,26 @@ class FeatureTest {
         assertTrue(sim.state.value.endedByTimer)
     }
 
+    @Test fun everyWayOfEndingARouteReportsWhereItEnded() {
+        var stoppedAt: GeoPoint? = null
+        val sim = Simulator(sink, { 0 }, { clock }, onStopped = { stoppedAt = it })
+        val path = RoutePath(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.0, 1.0)))
+        sim.startRoute(path, RouteEnd.STOP, "r", 50.0, timerMinutes = 1)
+        repeat(60) { clock += 1000; sim.tick(1.0) }
+        assertTrue(sim.state.value.endedByTimer)
+        assertTrue(stoppedAt!!.lon > 0.01)
+        // A paused route holds its paused position, and a fixed location stops at once.
+        sim.startRoute(path, RouteEnd.LOOP, "r", 50.0)
+        repeat(10) { sim.tick(1.0) }
+        sim.pause()
+        val paused = sim.state.value.fix!!.point
+        assertTrue(sim.stopHere())
+        assertEquals(paused, stoppedAt)
+        assertEquals(Status.ACTIVE, sim.state.value.status)
+        assertFalse(sim.stopHere())
+        assertEquals(Status.IDLE, sim.state.value.status)
+    }
+
     @Test fun timerCanBeAddedAndRemovedWhileRunning() {
         sim.start(GeoPoint(1.0, 2.0), "x")
         sim.setTimer(1)
@@ -189,7 +209,7 @@ class ScheduleAndDataTest {
         shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val id = app.dao.save(Schedule(routeId = saveRoute(), at = 1000))
         Scheduler.restore(app, 5000)
-        assertEquals("Missed while the phone was off", app.dao.schedule(id)!!.lastResult)
+        assertEquals("Missed: the phone was off or the app was stopped", app.dao.schedule(id)!!.lastResult)
         assertEquals(1, shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.size)
     }
 

@@ -48,10 +48,9 @@ fun SavedScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, header: 
                 Chip("+ Folder", false) { newFolder = true }
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Chip("Newest", !byName) { byName = false }
-                Chip("Name", byName) { byName = true }
+        if (favorites.size > 1 || folder != null) item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ byName = !byName }) { Text(if (byName) "Sorted by name" else "Newest first", color = Muted) }
                 Spacer(Modifier.weight(1f))
                 if (folder != null) TextButton({ deletingFolder = folder }) { Text("Delete folder", color = Danger) }
             }
@@ -103,7 +102,7 @@ fun SavedScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, header: 
 
 @Composable
 fun Card(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Bg2).border(1.dp, Line, RoundedCornerShape(20.dp)).padding(14.dp), content = content)
+    Column(Modifier.fillMaxWidth().panel().padding(16.dp), content = content)
 }
 
 @Composable

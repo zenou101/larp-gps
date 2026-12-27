@@ -28,7 +28,7 @@ fun SearchScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) { focus.requestFocus() }
     val coordinates = CoordinateParser.parse(vm.query)
 
-    Column(Modifier.fillMaxSize().background(LocalLook.current.background).clickable(interactionSource = null, indication = null) {}.systemBarsPadding().imePadding().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().ambient().clickable(interactionSource = null, indication = null) {}.systemBarsPadding().imePadding().padding(horizontal = 16.dp)) {
         Header(if (vm.searchTarget == SearchTarget.ROUTE_STOP) "Add route point" else "Search", onBack = ::close)
         Field(vm.query, { vm.search(it) }, "City, address, landmark or lat, lon", Modifier.focusRequester(focus), Icons.Search,
             onDone = { vm.search(vm.query, immediate = true) })

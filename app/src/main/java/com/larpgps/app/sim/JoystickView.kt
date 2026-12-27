@@ -18,6 +18,7 @@ import kotlin.math.min
 class JoystickView(context: Context) : View(context) {
     var onMove: (Float, Float) -> Unit = { _, _ -> }
     var haptics = true
+    var springy = true
     var palette: Palette = Themes.palette(ThemeId.AMETHYST, 0, true)
         set(value) { if (field != value) { field = value; onSizeChanged(width, height, width, height); invalidate() } }
 
@@ -108,6 +109,7 @@ class JoystickView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 onMove(0f, 0f)
+                if (!springy) { move(0f, 0f); return true }
                 val sx = knobX
                 val sy = knobY
                 spring = ValueAnimator.ofFloat(1f, 0f).apply {

@@ -1,8 +1,9 @@
 package com.larpgps.app.data
 
 import android.content.Context
-import android.util.Log
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.larpgps.app.core.GeoPoint
@@ -10,17 +11,22 @@ import com.larpgps.app.core.RouteEnd
 import com.larpgps.app.core.SpeedProfile
 import com.larpgps.app.core.SpeedUnit
 import com.larpgps.app.core.TravelMode
+import com.larpgps.app.net.UpdateInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
-private val Context.store by preferencesDataStore("larp_settings")
+// A damaged file is replaced instead of blocking every later save.
+private val Context.store by preferencesDataStore("larp_settings", ReplaceFileCorruptionHandler { emptyPreferences() })
 
 enum class MapStyle(val label: String) { DARK("Dark"), STANDARD("Standard"), SATELLITE("Satellite") }
 
@@ -70,6 +76,7 @@ data class Settings(
     val camera: String = "",
     val travelMode: TravelMode = TravelMode.DRIVE,
     val areaRadius: Float = 500f,
+    val updates: UpdateInfo = UpdateInfo(),
 ) {
     val palette get() = Themes.palette(theme, customAccent, amoled)
 
@@ -90,6 +97,7 @@ data class Settings(
         put("theme", theme.name); put("customAccent", customAccent); put("animation", animation.toDouble())
         put("joystickEnabled", joystickEnabled); put("confirmStart", confirmStart); put("timerMinutes", timerMinutes)
         put("compact", compact); put("showZoom", showZoom); put("camera", camera); put("travelMode", travelMode.name); put("areaRadius", areaRadius.toDouble())
+        put("updates", updates.toJson())
     }.toString()
 
     companion object {
@@ -108,11 +116,13 @@ data class Settings(
                 j.optInt("overlayX", d.overlayX), j.optInt("overlayY", d.overlayY),
                 j.optBoolean("overlayControls", true), j.optBoolean("overlayCollapsed"),
                 j.optBoolean("historyEnabled", true), j.optBoolean("onboarded"),
-                j.optJSONObject("sel")?.let { Selection(GeoPoint(it.getDouble("lat"), it.getDouble("lon")), it.getString("name"), it.optString("region")) },
+                j.optJSONObject("sel")?.let { Selection(GeoPoint(it.optDouble("lat"), it.optDouble("lon")), it.optString("name"), it.optString("region")) }
+                    ?.takeIf { it.point.isValid },
                 j.optString("satelliteUrl"), j.optString("satelliteAttribution"), j.optBoolean("sessionOpen"),
                 enumOr(j.optString("theme"), d.theme), j.optInt("customAccent", d.customAccent), f("animation", 1f),
                 j.optBoolean("joystickEnabled"), j.optBoolean("confirmStart"), j.optInt("timerMinutes"),
                 j.optBoolean("compact"), j.optBoolean("showZoom"), j.optString("camera"), enumOr(j.optString("travelMode"), d.travelMode), f("areaRadius", d.areaRadius),
+                UpdateInfo.fromJson(j.optJSONObject("updates")),
             )
         }.getOrDefault(Settings())
 
@@ -121,7 +131,7 @@ data class Settings(
     }
 }
 
-class SettingsStore(private val context: Context, private val scope: CoroutineScope) {
+class SettingsStore(private val context: Context, scope: CoroutineScope) {
     private val key = stringPreferencesKey("json")
     private val _flow = MutableStateFlow(
         // Small one-off read so services and the tile never act on default values.
@@ -130,10 +140,17 @@ class SettingsStore(private val context: Context, private val scope: CoroutineSc
     val flow: StateFlow<Settings> = _flow.asStateFlow()
     val value get() = _flow.value
 
-    fun update(change: (Settings) -> Settings) {
-        _flow.update(change)
+    init {
+        // One writer: the first change is saved at once, then at most five a second while a slider is dragged.
         scope.launch {
-            runCatching { context.store.edit { it[key] = _flow.value.toJson() } }.onFailure { Log.e("Settings", "Save failed", it) }
+            _flow.drop(1).collect { s ->
+                try { context.store.edit { it[key] = s.toJson() } }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { ErrorLog.add("Settings", e, "Save failed") }
+                delay(200)
+            }
         }
     }
+
+    fun update(change: (Settings) -> Settings) = _flow.update(change)
 }

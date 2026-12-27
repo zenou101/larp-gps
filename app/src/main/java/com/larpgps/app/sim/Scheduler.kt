@@ -8,10 +8,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.larpgps.app.R
+import com.larpgps.app.data.ErrorLog
 import com.larpgps.app.data.Schedule
 import com.larpgps.app.larp
 import kotlinx.coroutines.CoroutineScope
@@ -50,7 +50,7 @@ object Scheduler {
             if (canExact(context)) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, schedule.at, alarm(context, schedule.id))
             else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, schedule.at, alarm(context, schedule.id))
         } catch (e: SecurityException) {
-            Log.w("Scheduler", "Exact alarm refused", e)
+            ErrorLog.add("Scheduler", e, "Exact alarm refused")
             manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, schedule.at, alarm(context, schedule.id))
         }
     }
@@ -58,22 +58,24 @@ object Scheduler {
     fun cancel(context: Context, id: Long) = context.getSystemService(AlarmManager::class.java).cancel(alarm(context, id))
 
     /** Re-registers alarms after a reboot or update and reports any that were missed. */
-    suspend fun restore(context: Context, now: Long = System.currentTimeMillis()) {
+    suspend fun restore(context: Context, now: Long = System.currentTimeMillis(), graceMs: Long = 0) {
         val dao = context.larp.dao
         for (s in dao.allSchedules().filter { it.enabled }) {
             if (s.at > now) { arm(context, s); continue }
-            val next = if (s.daily) s.copy(at = nextDaily(s.at, now), lastResult = "Missed while the phone was off")
-            else s.copy(enabled = false, lastResult = "Missed while the phone was off")
+            // Just due: its alarm may be on the way or may have been dropped. [fire] ignores a second one.
+            if (s.at + graceMs > now) { arm(context, s); continue }
+            val next = if (s.daily) s.copy(at = nextDaily(s.at, now), lastResult = "Missed: the phone was off or the app was stopped")
+            else s.copy(enabled = false, lastResult = "Missed: the phone was off or the app was stopped")
             dao.save(next)
             arm(context, next)
-            notify(context, s.id, "Scheduled route missed", "The phone was off or restarting at the scheduled time.", null)
+            notify(context, s.id, "Scheduled route missed", "The phone was off, or Android had stopped the app, at the scheduled time.", null)
         }
     }
 
     /** Runs one due schedule and records what happened. */
     suspend fun fire(context: Context, id: Long, now: Long = System.currentTimeMillis()) {
         val dao = context.larp.dao
-        val schedule = dao.schedule(id)?.takeIf { it.enabled } ?: return
+        val schedule = dao.schedule(id)?.takeIf { it.enabled && it.at <= now + 60_000 } ?: return
         val route = dao.route(schedule.routeId)
         val result = when {
             route == null -> "Could not start: the saved route was deleted".also { notify(context, id, "Scheduled route not started", it, null) }
@@ -111,7 +113,7 @@ object Scheduler {
             @Suppress("MissingPermission")
             NotificationManagerCompat.from(context).notify(100 + id.toInt(), builder.build())
         } catch (e: SecurityException) {
-            Log.w("Scheduler", "Notifications not allowed", e)
+            ErrorLog.add("Scheduler", e, "Notifications not allowed")
         }
     }
 }
@@ -128,7 +130,7 @@ class ScheduleReceiver : BroadcastReceiver() {
                     "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" -> Scheduler.restore(app)
                 }
             } catch (e: Exception) {
-                Log.e("Scheduler", "Schedule handling failed", e)
+                ErrorLog.add("Scheduler", e, "Schedule handling failed")
             } finally {
                 pending?.finish()
             }

@@ -1,13 +1,13 @@
 # Testing on your Galaxy A55
 
-None of these have been run on a phone or emulator yet. Tick them off; note anything that differs.
+No results are recorded for these yet. Tick them off; note anything that differs.
 
 ## Install and set up
-- [ ] Copy `LarpGPS-v1.1.0.apk` to the phone, open it in My Files, allow "Install unknown apps" for My Files.
+- [ ] Copy `LarpGPS-v1.2.0.apk` to the phone, open it in My Files, allow "Install unknown apps" for My Files.
 - [ ] Splash screen shows, then the setup wizard. The app does not close.
 - [ ] Developer options: Settings > About phone > Software information > tap Build number 7 times.
 - [ ] Developer options > Select mock location app > Larp GPS.
-- [ ] Wizard step 8 "Run test" passes.
+- [ ] Setup step 7 "Run check" passes.
 
 ## Core
 - [ ] Dark, Standard and Satellite maps all load, with attribution visible.
@@ -18,7 +18,7 @@ None of these have been run on a phone or emulator yet. Tick them off; note anyt
 
 ## Joystick, overlay, routes
 - [ ] In-app joystick moves the marker the way you push, also with the map rotated.
-- [ ] Settings > Floating joystick (over other apps): allow permission, leave the app, drag it, collapse it, use Stop.
+- [ ] Settings > Joystick > Floating: allow permission, leave the app, drag it, collapse it, use Stop.
 - [ ] Build a 3-point route in Driving mode (it should follow roads), start it, watch progress, reverse, save, export GPX, import it again.
 
 ## Background and system
@@ -44,6 +44,17 @@ None of these have been run on a phone or emulator yet. Tick them off; note anyt
 - [ ] Set a 1-minute session timer: it stops and notifies.
 - [ ] Schedule a route 3 minutes ahead, lock the phone: a notification appears; tapping it starts.
 - [ ] Reboot with a future schedule: it still fires.
+
+## New in 1.2.0
+- [ ] Start a route, press Stop here halfway: the phone stays there. Stop again: the real location returns.
+- [ ] Installing over 1.1.0 keeps places, routes, theme and settings, and does not repeat the setup.
+- [ ] Each setup step turns green by itself when you return from Samsung Settings.
+- [ ] Deselect Larp GPS as mock app: the map shows one line that opens the right step.
+- [ ] Settings > Updates > Check for updates gives a sensible answer; in Flight mode it says there is no connection.
+- [ ] Stop and start again quickly, five times: the new session keeps running.
+- [ ] Scrolling, tab changes and panning feel smooth, also in Satellite with the joystick shown.
+- [ ] Rotate the phone with the floating joystick near an edge: it stays on screen.
+- [ ] Battery use after an hour with the screen off is acceptable.
 
 ## Optional: instrumented tests (needs a PC and USB debugging)
 

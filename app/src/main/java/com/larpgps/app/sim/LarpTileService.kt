@@ -5,11 +5,11 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import com.larpgps.app.MainActivity
+import com.larpgps.app.data.ErrorLog
 import com.larpgps.app.larp
 import kotlinx.coroutines.*
 
@@ -77,8 +77,11 @@ class TileStartActivity : Activity() {
 
     companion object { const val EXTRA_ROUTE = "route_id" }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -90,8 +93,8 @@ class TileStartActivity : Activity() {
         } else if (!started) {
             started = true
             // Stay visible while the route loads: the service may only start from a visible activity.
-            CoroutineScope(Dispatchers.Main.immediate).launch {
-                val route = larp.dao.route(routeId)
+            scope.launch {
+                val route = try { larp.dao.route(routeId) } catch (e: CancellationException) { throw e } catch (e: Exception) { ErrorLog.add("Schedule", e); null }
                 report(if (route == null) "That saved route no longer exists." else SimService.startSaved(this@TileStartActivity, route))
                 finish()
             }

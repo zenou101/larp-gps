@@ -12,7 +12,10 @@ val signingFile = rootProject.file("keystore.properties")
 val signingProps = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
 
 android {
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions { unitTests {
+        isIncludeAndroidResources = true
+        all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2) }
+    } }
     namespace = "com.larpgps.app"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
@@ -23,8 +26,10 @@ android {
         applicationId = "com.larpgps.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
+        // The public repository whose releases the update checker reads.
+        buildConfigField("String", "GITHUB_REPO", "\"zenou101/larp-gps\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

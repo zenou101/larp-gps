@@ -58,6 +58,47 @@ object Geo {
         return out
     }
 
+    /** Drops points closer than [tolerance] metres to the line, keeping its shape (Douglas-Peucker, no recursion). */
+    fun simplify(points: List<GeoPoint>, tolerance: Double): List<GeoPoint> {
+        if (points.size < 3) return points
+        val keep = BooleanArray(points.size).also { it[0] = true; it[points.size - 1] = true }
+        val stack = ArrayDeque<Pair<Int, Int>>().apply { add(0 to points.size - 1) }
+        while (stack.isNotEmpty()) {
+            val (from, to) = stack.removeLast()
+            var worst = -1
+            var far = tolerance
+            for (i in from + 1 until to) {
+                val d = offset(points[i], points[from], points[to])
+                if (d > far) { far = d; worst = i }
+            }
+            if (worst > 0) { keep[worst] = true; stack.add(from to worst); stack.add(worst to to) }
+        }
+        return points.filterIndexed { i, _ -> keep[i] }
+    }
+
+    /** Distance from [p] to the segment a-b on a local flat map; accurate enough for simplifying. */
+    private fun offset(p: GeoPoint, a: GeoPoint, b: GeoPoint): Double {
+        val k = cos(Math.toRadians(a.lat))
+        fun x(q: GeoPoint) = normalizeLon(q.lon - a.lon) * k
+        val bx = x(b); val by = b.lat - a.lat
+        val px = x(p); val py = p.lat - a.lat
+        val len = bx * bx + by * by
+        val t = if (len == 0.0) 0.0 else ((px * bx + py * by) / len).coerceIn(0.0, 1.0)
+        return kotlin.math.hypot(px - t * bx, py - t * by) * Math.toRadians(1.0) * EARTH_RADIUS_M
+    }
+
+    /** At most [max] points, giving up as little detail as possible. */
+    fun fitTo(points: List<GeoPoint>, max: Int): List<GeoPoint> {
+        var out = points
+        var tolerance = 1.0
+        while (out.size > max) {
+            // Shapes that will not simplify are thinned evenly instead.
+            out = if (tolerance > 5000) out.filterIndexed { i, _ -> i % 2 == 0 || i == out.lastIndex } else simplify(points, tolerance)
+            tolerance *= 2
+        }
+        return out
+    }
+
     fun normalizeBearing(deg: Double) = ((deg % 360) + 360) % 360
     fun normalizeLon(lon: Double) = ((lon + 540) % 360) - 180
 }

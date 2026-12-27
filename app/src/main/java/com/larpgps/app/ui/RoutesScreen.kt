@@ -1,8 +1,5 @@
 package com.larpgps.app.ui
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
-import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -25,7 +22,11 @@ import com.larpgps.app.sim.Scheduler
 import com.larpgps.app.sim.Status
 import kotlinx.coroutines.launch
 import java.text.DateFormat
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.util.Date
 
 @Composable
@@ -37,6 +38,8 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
     val routes by vm.routes.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var daily by remember { mutableStateOf<Boolean?>(null) }
     var exact by remember { mutableStateOf(Scheduler.canExact(context)) }
     LifecycleResumeEffect(Unit) { exact = Scheduler.canExact(context); onPauseOrDispose {} }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { it?.let(vm::exportGpx) }
@@ -57,8 +60,6 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
                 Chip(if (schedules.isEmpty()) "Schedules" else "Schedules · ${schedules.count { it.enabled }}", false) {
                     scope.launch { list.animateScrollToItem((list.layoutInfo.totalItemsCount - schedules.size - 2).coerceAtLeast(0)) }
                 }
-                Spacer(Modifier.width(8.dp))
-                GlassButton(Icons.Edit, "Rename route", size = 40.dp) { naming = true }
             }
         }
 
@@ -80,7 +81,7 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill(if (sim.status == Status.PAUSED) "Resume" else "Pause", Modifier.weight(1f)) { vm.pauseOrResume() }
-                    Pill("Stop", Modifier.weight(1f), Icons.Stop, Kind.DANGER) { vm.stop() }
+                    Pill(if (sim.travelling) "Stop here" else "Stop", Modifier.weight(1f), Icons.Stop, Kind.DANGER) { vm.stop() }
                 }
             }
         }
@@ -156,19 +157,13 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(if (running) "Restart" else "Start", Modifier.fillMaxWidth(), Icons.Play, Kind.PRIMARY, enabled = vm.canStartRoute, onClick = onStart)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Preview", Modifier.weight(1f), Icons.Map, enabled = if (area) center != null else vm.stops.isNotEmpty()) { vm.preview() }
-                    Pill("Reverse", Modifier.weight(1f), Icons.Swap, enabled = !area && vm.stops.size >= 2) { vm.reverseRoute() }
+                Row(Modifier.fillMaxWidth().panel().padding(horizontal = 4.dp)) {
+                    IconAction(Icons.Map, "Preview", Modifier.weight(1f), if (area) center != null else vm.stops.isNotEmpty()) { vm.preview() }
+                    IconAction(Icons.Swap, "Reverse", Modifier.weight(1f), !area && vm.stops.size >= 2) { vm.reverseRoute() }
+                    IconAction(Icons.Bookmark, "Save", Modifier.weight(1f), vm.canStartRoute) { vm.saveRoute() }
+                    IconAction(Icons.Calendar, "Schedule", Modifier.weight(1f), vm.canStartRoute) { scheduling = true }
+                    IconAction(Icons.More, "More", Modifier.weight(1f)) { more = true }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Save", Modifier.weight(1f), Icons.Bookmark, enabled = vm.canStartRoute) { vm.saveRoute() }
-                    Pill("Schedule", Modifier.weight(1f), Icons.Calendar, enabled = vm.canStartRoute) { scheduling = true }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Import GPX", Modifier.weight(1f)) { import.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream")) }
-                    Pill("Export GPX", Modifier.weight(1f), enabled = !area && vm.stops.isNotEmpty()) { export.launch("larpgps-route.gpx") }
-                }
-                Pill("Clear", Modifier.fillMaxWidth(), enabled = vm.stops.isNotEmpty()) { vm.updateStops(emptyList()); vm.routeError = null }
             }
         }
 
@@ -200,27 +195,56 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
         }
     }
     if (naming) TextPrompt("Route name", "Name", vm.routeName, { naming = false }) { vm.routeName = it }
+    if (more) Sheet({ more = false }) {
+        Column(Modifier.padding(horizontal = 8.dp).navigationBarsPadding().padding(bottom = 12.dp)) {
+            LinkRow("Rename route", vm.routeName, Icons.Edit) { more = false; naming = true }
+            LinkRow("Import GPX", "Replaces the route on screen", Icons.Update) {
+                more = false; import.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream"))
+            }
+            if (!area && vm.stops.isNotEmpty()) LinkRow("Export GPX", icon = Icons.Share) { more = false; export.launch("larpgps-route.gpx") }
+            if (vm.stops.isNotEmpty()) LinkRow("Clear route", icon = Icons.Trash) { more = false; vm.updateStops(emptyList()); vm.routeError = null }
+        }
+    }
+    daily?.let { d -> WhenPicker({ daily = null }) { at -> daily = null; vm.schedule(at, d) } }
     if (scheduling) AlertDialog(
         onDismissRequest = { scheduling = false },
         title = { Text("Schedule this route") },
         text = { Text("The route is saved, then runs at the date and time you pick.") },
         confirmButton = {
             Row {
-                TextButton({ scheduling = false; pickTime(context) { vm.schedule(it, false) } }) { Text("Once") }
-                TextButton({ scheduling = false; pickTime(context) { vm.schedule(it, true) } }) { Text("Daily") }
+                TextButton({ scheduling = false; daily = false }) { Text("Once") }
+                TextButton({ scheduling = false; daily = true }) { Text("Daily") }
             }
         },
         dismissButton = { TextButton({ scheduling = false }) { Text("Cancel", color = Muted) } },
     )
 }
 
-private fun pickTime(context: Context, onPicked: (Long) -> Unit) {
-    val now = Calendar.getInstance()
-    DatePickerDialog(context, { _, year, month, day ->
-        TimePickerDialog(context, { _, hour, minute ->
-            onPicked(Calendar.getInstance().apply { set(year, month, day, hour, minute, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis)
-        }, now[Calendar.HOUR_OF_DAY], (now[Calendar.MINUTE] + 5) % 60, android.text.format.DateFormat.is24HourFormat(context)).show()
-    }, now[Calendar.YEAR], now[Calendar.MONTH], now[Calendar.DAY_OF_MONTH]).apply { datePicker.minDate = now.timeInMillis - 1000 }.show()
+/** Date, then time, in the app's own theme. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WhenPicker(onDismiss: () -> Unit, onPicked: (Long) -> Unit) {
+    val context = LocalContext.current
+    val zone = remember { ZoneId.systemDefault() }
+    val soon = remember { ZonedDateTime.now(zone).plusMinutes(5) }
+    var date by remember { mutableStateOf<LocalDate?>(null) }
+    val picked = date
+    if (picked == null) {
+        // The picker works in UTC midnights, so convert through a plain date.
+        val today = soon.toLocalDate()
+        fun utc(d: LocalDate) = d.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val state = rememberDatePickerState(initialSelectedDateMillis = utc(today), selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= utc(ZonedDateTime.now(zone).toLocalDate())
+        })
+        DatePickerDialog(onDismiss, confirmButton = {
+            TextButton({ state.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() } }) { Text("Next") }
+        }, dismissButton = { TextButton(onDismiss) { Text("Cancel", color = Muted) } }) { DatePicker(state) }
+    } else {
+        val time = rememberTimePickerState(soon.hour, soon.minute, android.text.format.DateFormat.is24HourFormat(context))
+        AlertDialog(onDismiss, title = { Text("Start time") }, text = { TimePicker(time) },
+            confirmButton = { TextButton({ onPicked(picked.atTime(time.hour, time.minute).atZone(zone).toInstant().toEpochMilli()) }) { Text("Schedule") } },
+            dismissButton = { TextButton(onDismiss) { Text("Cancel", color = Muted) } })
+    }
 }
 
 @Composable

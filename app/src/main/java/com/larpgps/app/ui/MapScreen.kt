@@ -30,9 +30,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.larpgps.app.BuildConfig
 import com.larpgps.app.core.*
 import com.larpgps.app.data.MapStyle
 import com.larpgps.app.data.Settings
+import com.larpgps.app.sim.Issue
 import com.larpgps.app.sim.JoystickView
 import com.larpgps.app.sim.Mode
 import com.larpgps.app.sim.SimState
@@ -44,7 +46,18 @@ import kotlin.math.sin
 @Composable
 fun MapScreen(
     vm: MainViewModel, settings: Settings, sim: SimState, map: MapController, mapError: String?,
-    bottomPadding: androidx.compose.ui.unit.Dp, onStart: (move: Boolean) -> Unit, onSetup: () -> Unit,
+    bottomPadding: androidx.compose.ui.unit.Dp, onStart: (move: Boolean) -> Unit, onSetup: () -> Unit, issue: Issue? = null,
+) {
+    // Streets and satellite are bright and busy, so the controls over them become more solid.
+    val look = LocalLook.current
+    val solid = if (settings.mapStyle == MapStyle.DARK && !look.palette.light) look else look.copy(glass = minOf(look.glass, 0.25f))
+    CompositionLocalProvider(LocalLook provides solid) { MapControls(vm, settings, sim, map, mapError, bottomPadding, onStart, onSetup, issue) }
+}
+
+@Composable
+private fun MapControls(
+    vm: MainViewModel, settings: Settings, sim: SimState, map: MapController, mapError: String?,
+    bottomPadding: androidx.compose.ui.unit.Dp, onStart: (move: Boolean) -> Unit, onSetup: () -> Unit, issue: Issue?,
 ) {
     var styles by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
@@ -79,14 +92,21 @@ fun MapScreen(
             val error = sim.error.takeIf { sim.status == Status.ERROR }
             (error ?: vm.message)?.let { text ->
                 val off = !context.getSystemService(android.location.LocationManager::class.java).isLocationEnabled
-                val incomplete = com.larpgps.app.sim.SimService.blocker(context) != null
+                val incomplete = issue?.step != null
                 Banner(text, Modifier.padding(top = 8.dp), action = if (off) "Location settings" else if (incomplete) "Open setup" else null,
                     onAction = { if (off) Device.locationSettings(context) else onSetup() },
                     onDismiss = { vm.message = null; vm.larp.simulator.clearError() })
             }
+            // A permission taken away later gets one quiet line, not the whole setup again.
+            if (issue != null && error == null && vm.message == null) Banner(issue.message, Modifier.padding(top = 8.dp), color = AccentLight,
+                action = if (issue.step == null) "Location settings" else "Fix this",
+                onAction = { if (issue.step == null) Device.locationSettings(context) else onSetup() })
+            val updates = settings.updates
+            if (updates.available(BuildConfig.VERSION_NAME) && updates.dismissed != updates.tag && !sim.running && issue == null && vm.tour == 0)
+                UpdateCard(vm, updates, Modifier.padding(top = 8.dp))
             val notice by vm.larp.notice.collectAsState()
             notice?.let { Banner(it, Modifier.padding(top = 8.dp), color = AccentLight, onDismiss = { vm.larp.notice.value = null }) }
-            mapError?.let { Banner(it, Modifier.padding(top = 8.dp), action = "Retry map", onAction = { map.reload(settings) }) }
+            mapError?.let { Banner(it, Modifier.padding(top = 8.dp), action = "Retry map", onAction = { map.reload(settings) }, onDismiss = { map.onError(null) }) }
             Column(Modifier.align(Alignment.End).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassButton(Icons.Layers, "Map style", size = 40.dp) { styles = true }
                 GlassButton(Icons.Locate, "Recentre", size = 40.dp, tint = if (sim.running && vm.follow) AccentLight else Ink) {
@@ -106,12 +126,13 @@ fun MapScreen(
         }
 
         Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = bottomPadding).widthIn(max = 560.dp)) {
-            if (vm.undoOffered && vm.canUndo) {
+            if (vm.tour > 0) Tour(vm, selection?.point, sim.running, Modifier.padding(bottom = 10.dp))
+            if (vm.undoOffered && vm.canUndo && vm.tour == 0) {
                 LaunchedEffect(selection?.point) { kotlinx.coroutines.delay(6000); vm.undoOffered = false }
                 Pill("Undo pin", Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp), Icons.Undo) { vm.undoSelection() }
             }
             Text(shortCredit(settings), Modifier.padding(start = 4.dp, bottom = 6.dp).clip(RoundedCornerShape(6.dp))
-                .background(Elevated.copy(alpha = 0.7f)).clickable(onClickLabel = "Map credits") { credits = true }.padding(horizontal = 6.dp, vertical = 1.dp),
+                .background(Elevated.copy(alpha = 0.92f)).clickable(onClickLabel = "Map credits") { credits = true }.padding(horizontal = 6.dp, vertical = 1.dp),
                 style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlassButton(Icons.Up, "Location details", size = 48.dp) { details = true }
@@ -124,9 +145,9 @@ fun MapScreen(
                         Pill(if (settings.moveByDefault) "Move here" else "Jump here", Modifier.weight(1f), Icons.Pin, Kind.PRIMARY) {
                             vm.activate(settings.moveByDefault)
                         }
-                        Pill("Stop", icon = Icons.Stop, kind = Kind.DANGER) { vm.stop() }
+                        Pill(if (sim.travelling) "Stop here" else "Stop", icon = Icons.Stop, kind = Kind.DANGER) { vm.stop() }
                     } else {
-                        Pill("Stop simulation", Modifier.weight(1f), Icons.Stop, Kind.DANGER) { vm.stop() }
+                        Pill(if (sim.travelling) "Stop here" else "Stop simulation", Modifier.weight(1f), Icons.Stop, Kind.DANGER) { vm.stop() }
                         val paused = sim.status == Status.PAUSED
                         GlassButton(if (paused) Icons.Play else Icons.Pause, if (paused) "Resume" else "Pause", size = 48.dp) { vm.pauseOrResume() }
                     }
@@ -176,13 +197,34 @@ fun TimerChips(minutes: Int, modifier: Modifier = Modifier, onSelect: (Int) -> U
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A short hands-on tour: each step waits for the real action. */
+@Composable
+private fun Tour(vm: MainViewModel, point: GeoPoint?, running: Boolean, modifier: Modifier) {
+    val from = remember { point }
+    LaunchedEffect(vm.tour, point, running) {
+        when (vm.tour) {
+            1 -> if (point != null && point != from) vm.tour = 2
+            2 -> if (running) vm.tour = 3
+            3 -> if (!running) { vm.tour = 0; vm.toast = "That's it. Your real location is back." }
+        }
+    }
+    val (title, text) = when (vm.tour) {
+        1 -> "Choose a place" to "Tap anywhere on the map, or search at the top."
+        2 -> "Start" to "Press Start simulation. Other apps will now see that place."
+        else -> "Go back to normal" to "Press Stop simulation and your real GPS returns."
+    }
+    Column(modifier.fillMaxWidth().glass(22.dp, 0.97f).padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
+        Text("${vm.tour} of 3", color = AccentLight, style = MaterialTheme.typography.labelMedium)
+        Text(title, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.titleMedium)
+        Text(text, color = Muted, style = MaterialTheme.typography.bodyMedium)
+        TextButton({ vm.tour = 0 }, Modifier.align(Alignment.End)) { Text("End tour", color = Muted) }
+    }
+}
+
 @Composable
 private fun DetailsSheet(
     vm: MainViewModel, settings: Settings, sim: SimState, onStart: (Boolean) -> Unit, onSave: () -> Unit, onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Elevated) { DetailsContent(vm, settings, sim, onStart, onSave, onDismiss) }
-}
+) = Sheet(onDismiss) { DetailsContent(vm, settings, sim, onStart, onSave, onDismiss) }
 
 /** Everything about the selected point and the session, shown only when asked for. */
 @Composable
@@ -215,7 +257,7 @@ fun DetailsContent(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val paused = sim.status == Status.PAUSED
                 Pill(if (paused) "Resume" else "Pause", Modifier.weight(1f), if (paused) Icons.Play else Icons.Pause) { vm.pauseOrResume() }
-                Pill("Stop", Modifier.weight(1f), Icons.Stop, Kind.DANGER) { vm.stop(); onDismiss() }
+                Pill(if (sim.travelling) "Stop here" else "Stop", Modifier.weight(1f), Icons.Stop, Kind.DANGER) { vm.stop(); onDismiss() }
             }
             if (point != null && sim.destination != point) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Jump here", Modifier.weight(1f), Icons.Pin) { vm.activate(false); onDismiss() }
@@ -261,7 +303,7 @@ private fun StatusDot(status: Status) {
     val (color, label) = when (status) {
         Status.IDLE -> Muted to "Inactive"
         Status.ACTIVE -> Success to "Active"
-        Status.PAUSED -> Color(0xFFFBBF24) to "Paused"
+        Status.PAUSED -> Warning to "Paused"
         Status.ERROR -> Danger to "Error"
     }
     Box(Modifier.size(8.dp).clip(CircleShape).background(color))
@@ -299,7 +341,7 @@ private fun FloatingJoystick(vm: MainViewModel, settings: Settings, map: MapCont
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(76.dp, 32.dp).glass(15.dp).pointerInput(maxX, maxY) {
+            Modifier.size(88.dp, 34.dp).glass(17.dp).pointerInput(maxX, maxY) {
                 detectDragGestures(onDragEnd = { vm.update { it.copy(joystickX = offset.x, joystickY = offset.y) } }) { change, drag ->
                     change.consume()
                     offset = Offset((offset.x + drag.x).coerceIn(0f, maxX), (offset.y + drag.y).coerceIn(-maxY, maxY))
@@ -310,7 +352,7 @@ private fun FloatingJoystick(vm: MainViewModel, settings: Settings, map: MapCont
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Drag, "Drag to move joystick", Modifier.size(18.dp), Muted)
                 Spacer(Modifier.width(10.dp))
-                Icon(Icons.Close, "Hide joystick", Modifier.size(18.dp).clickable { vm.update { it.copy(joystickEnabled = false) } }, Muted)
+                Icon(Icons.Close, "Hide joystick", Modifier.clip(CircleShape).clickable { vm.update { it.copy(joystickEnabled = false) } }.padding(7.dp).size(18.dp), Muted)
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -318,6 +360,7 @@ private fun FloatingJoystick(vm: MainViewModel, settings: Settings, map: MapCont
             factory = { JoystickView(it) },
             update = { view ->
                 view.haptics = settings.haptics
+                view.springy = !settings.reducedMotion
                 view.palette = settings.palette
                 view.alpha = settings.joystickOpacity
                 view.onMove = { x, y ->
@@ -333,29 +376,34 @@ private fun FloatingJoystick(vm: MainViewModel, settings: Settings, map: MapCont
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StyleSheet(current: MapStyle, onDismiss: () -> Unit, onPick: (MapStyle) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Elevated) {
+    Sheet(onDismiss) {
         Text("Map style", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MapStyle.entries.forEach { style ->
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable { onPick(style) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     StylePreview(style, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))
                         .border(2.dp, if (style == current) Accent else Line, RoundedCornerShape(18.dp)))
-                    Text(style.label, Modifier.padding(6.dp), color = if (style == current) AccentLight else Muted, style = MaterialTheme.typography.labelLarge)
+                    Text(style.shown(), Modifier.padding(6.dp), color = if (style == current) AccentLight else Muted, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
     }
 }
 
+/** The themed style is dark everywhere except under Pearl. */
+@Composable
+fun MapStyle.shown() = if (this == MapStyle.DARK && LocalLook.current.palette.light) "Light" else label
+
 /** Small illustration of each style's palette. */
 @Composable
 private fun StylePreview(style: MapStyle, modifier: Modifier) {
+    val p = LocalLook.current.palette
+    val themed = listOf(Color(p.bg), lerp(Color(p.bg), Color(p.accent), 0.14f), Color(p.line), lerp(Color(p.bg), Color(p.accent), 0.6f))
     Canvas(modifier) {
         val (land, water, road, main) = when (style) {
-            MapStyle.DARK -> listOf(Color(0xFF08080C), Color(0xFF1D1538), Color(0xFF2E2A3D), Color(0xFF6D4AA8))
+            MapStyle.DARK -> themed
             MapStyle.STANDARD -> listOf(Color(0xFFF1EEE6), Color(0xFFA9D3E5), Color.White, Color(0xFFF6C667))
             MapStyle.SATELLITE -> listOf(Color(0xFF33432A), Color(0xFF17344A), Color(0xFF5C6B45), Color(0xFF8A7B5C))
         }

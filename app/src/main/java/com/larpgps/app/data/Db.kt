@@ -3,6 +3,7 @@ package com.larpgps.app.data
 import androidx.room.*
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.larpgps.app.core.Geo
 import com.larpgps.app.core.GeoPoint
 import kotlinx.coroutines.flow.Flow
 
@@ -65,7 +66,11 @@ data class Schedule(
 @Entity(tableName = "searches")
 data class RecentSearch(@PrimaryKey val label: String, val region: String, val lat: Double, val lon: Double, val at: Long = System.currentTimeMillis())
 
-fun List<GeoPoint>.encode() = joinToString(";") { "${it.lat},${it.lon}" }
+/** Android cannot read back a row over about 2 MB, so long tracks are simplified before they are stored. */
+const val MAX_STORED_POINTS = 30_000
+
+private fun short(v: Double) = Math.round(v * 1e6) / 1e6
+fun List<GeoPoint>.encode() = Geo.fitTo(this, MAX_STORED_POINTS).joinToString(";") { "${short(it.lat)},${short(it.lon)}" }
 fun String.decodePoints(): List<GeoPoint> = split(';').mapNotNull { pair ->
     val p = pair.split(',')
     val lat = p.getOrNull(0)?.toDoubleOrNull()
@@ -92,9 +97,10 @@ interface LarpDao {
     @Delete suspend fun delete(entry: HistoryEntry)
     @Query("DELETE FROM history") suspend fun clearHistory()
 
-    @Query("SELECT * FROM routes ORDER BY createdAt DESC") fun routes(): Flow<List<SavedRoute>>
-    @Upsert suspend fun save(route: SavedRoute)
-    @Query("SELECT * FROM routes WHERE id = :id") suspend fun route(id: Long): SavedRoute?
+    // Rows too big for Android to load (possible with 1.1.0) are skipped rather than crashing the app.
+    @Query("SELECT * FROM routes WHERE length(waypoints) + length(roadPath) < 1800000 ORDER BY createdAt DESC") fun routes(): Flow<List<SavedRoute>>
+    @Upsert suspend fun save(route: SavedRoute): Long
+    @Query("SELECT * FROM routes WHERE id = :id AND length(waypoints) + length(roadPath) < 1800000") suspend fun route(id: Long): SavedRoute?
 
     @Query("SELECT * FROM schedules ORDER BY at") fun schedules(): Flow<List<Schedule>>
     @Query("SELECT * FROM schedules") suspend fun allSchedules(): List<Schedule>

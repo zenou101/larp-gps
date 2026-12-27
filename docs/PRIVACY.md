@@ -4,6 +4,8 @@ Larp GPS has no accounts, analytics, advertising or tracking, and no server of i
 
 Stored only on this phone: saved locations, folders, routes, schedules, history of simulated locations, recent searches and your settings. Real device location history is never recorded. Android cloud backup is disabled for the app.
 
+A short list of recent errors, without coordinates, is kept for the diagnostics page and is never sent anywhere.
+
 Copy and Share send coordinates only when you tap them. You can turn history off, delete entries, or clear all local data in Settings. Uninstalling removes everything except files you exported.
 
 ## Network providers
@@ -14,6 +16,7 @@ Requests go directly from your phone over HTTPS, and each provider sees your IP 
 • Satellite: tiles.maps.eox.at (or your own provider) receives the areas you view.
 • Search and place names: photon.komoot.io receives your search text and the coordinates of points you select.
 • Road routes: routing.openstreetmap.de receives your route points, only for road modes (walking, running, cycling, driving, highway, or Custom with Follow roads).
+• Update check: api.github.com is asked for the newest Larp GPS release, at most once a day unless you press Check. No device details or location are included. Turn it off in Settings › Updates.
 • Google Play services receives simulated locations on this device so that apps using its location API see them.
 
 Offline, you can still enter coordinates and play straight-line or previously saved road routes. Map tiles appear only where already cached; there is no full offline map.

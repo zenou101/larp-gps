@@ -9,10 +9,13 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.room.Room
 import com.larpgps.app.core.GeoPoint
+import com.larpgps.app.data.ErrorLog
 import com.larpgps.app.data.HistoryEntry
+import com.larpgps.app.data.Selection
 import com.larpgps.app.data.LarpDb
 import com.larpgps.app.data.SettingsStore
 import com.larpgps.app.net.Net
+import com.larpgps.app.net.Updater
 import com.larpgps.app.sim.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +35,10 @@ open class LarpApp : Application() {
     val db by lazy { Room.databaseBuilder(this, LarpDb::class.java, "larp.db").addMigrations(LarpDb.MIGRATION_1_2).build() }
     val dao get() = db.dao()
     val net by lazy { Net(this) }
+    val updater by lazy { Updater(settings, BuildConfig.GITHUB_REPO, BuildConfig.VERSION_NAME, { net.isOnline() }) }
+
+    /** Last known state of the map provider, for diagnostics. */
+    @Volatile var mapStatus = "Not loaded yet"
 
     /** Set when the last session ended without the user stopping it. */
     val notice = MutableStateFlow<String?>(null)
@@ -41,18 +48,37 @@ open class LarpApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ErrorLog.init(this)
+        recordCrashes()
         initMaps()
         settings = SettingsStore(this, scope)
         val sink = AndroidMockSink(this)
-        simulator = Simulator(sink, monotonic = SystemClock::elapsedRealtime)
+        simulator = Simulator(sink, monotonic = SystemClock::elapsedRealtime, onError = { ErrorLog.add("Location engine", it) },
+            // The pin moves along, so the next start continues from here and not from the old starting point.
+            onStopped = { point -> settings.update { it.copy(selection = Selection(point, Simulator.STOPPED_NAME)) } })
         simulator.setSpeed(settings.value.speedMps)
         if (settings.value.sessionOpen) {
             // The process died mid-session: remove stale providers and never restart on our own.
             runCatching { sink.close() }
             settings.update { it.copy(sessionOpen = false) }
-            notice.value = "The last simulation ended unexpectedly, probably because Android stopped the app. Check battery settings in Settings › Compatibility."
+            notice.value = "The last simulation ended unexpectedly, probably because Android stopped the app. Check battery settings in Settings › Setup and help."
         }
         observeSession()
+        // Android drops alarms when it force-stops an app, so re-arm them on every launch.
+        scope.launch { guarded("Schedules") { Scheduler.restore(this@LarpApp, graceMs = 15 * 60_000L) } }
+    }
+
+    /** Notes a crash locally, then lets Android handle it as usual. */
+    private fun recordCrashes() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { ErrorLog.add("Crash", error) }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    private suspend fun guarded(source: String, block: suspend () -> Unit) {
+        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { ErrorLog.add(source, e) }
     }
 
     private fun observeSession() {
@@ -67,12 +93,16 @@ open class LarpApp : Application() {
             simulator.state.map { s -> if (s.running && s.destination != null) Triple(s.name, s.destination, s.mode) else null }
                 .distinctUntilChanged { a, b -> a?.first == b?.first && a?.second == b?.second && (a == null) == (b == null) }
                 .collect { key ->
-                    if (id != 0L) dao.setDuration(id, SystemClock.elapsedRealtime() - startedAt)
-                    id = 0L
-                    if (key != null && settings.value.historyEnabled) {
-                        startedAt = SystemClock.elapsedRealtime()
-                        id = dao.add(HistoryEntry(name = key.first, lat = key.second.lat, lon = key.second.lon,
-                            mode = key.third.label, startedAt = System.currentTimeMillis()))
+                    // A full or damaged database must not take the simulation down with it.
+                    guarded("History") {
+                        val previous = id
+                        id = 0L
+                        if (previous != 0L) dao.setDuration(previous, SystemClock.elapsedRealtime() - startedAt)
+                        if (key != null && settings.value.historyEnabled && key.first != SimService.TEST_NAME) {
+                            startedAt = SystemClock.elapsedRealtime()
+                            id = dao.add(HistoryEntry(name = key.first, lat = key.second.lat, lon = key.second.lon,
+                                mode = key.third.label, startedAt = System.currentTimeMillis()))
+                        }
                     }
                 }
         }

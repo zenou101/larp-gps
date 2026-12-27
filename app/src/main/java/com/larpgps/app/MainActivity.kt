@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         larp.appVisible = true
+        vm.checkForUpdates(manual = false)
     }
 
     override fun onStop() {

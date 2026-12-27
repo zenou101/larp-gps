@@ -1,18 +1,18 @@
-# Larp GPS 1.1.0
+# Larp GPS 1.2.0
 
 Native Android app (Kotlin, Jetpack Compose) that simulates the device location with Android's mock location APIs.
 Free: no root, account, ads, purchases, analytics or usage limits. See `CHANGELOG.md`. Package `com.larpgps.app`, Android 9 (API 28) and newer, targets API 36.
 
 ## Install
 
-1. Copy `dist/LarpGPS-v1.1.0.apk` to the phone and open it (allow installs from that file manager).
+1. Copy `dist/LarpGPS-v1.2.0.apk` to the phone and open it (allow installs from that file manager).
 2. Follow the in-app wizard: enable Developer options, choose Larp GPS as the mock location app, allow precise location.
 3. Pick a place, press **Start simulation**.
 
 | APK | For |
 |---|---|
-| `dist/LarpGPS-v1.1.0.apk` | Phones (arm64, armv7). Release build, **signed with the local Android debug key**. |
-| `dist/LarpGPS-v1.1.0-debug.apk` | Debug build, all CPU types including emulators. |
+| `dist/LarpGPS-v1.2.0.apk` | Phones (arm64, armv7). Release build, **signed with the local Android debug key**. |
+| `dist/LarpGPS-v1.2.0-debug.apk` | Debug build, all CPU types including emulators. |
 
 Both use the same debug key. A build signed with another key cannot update these; you would uninstall first.
 
@@ -33,7 +33,7 @@ For your own release signature, create an untracked `keystore.properties` with `
       core/   geography, movement, GPX (pure Kotlin)
       sim/    simulation state, mock providers, foreground service, overlay, tile
       data/   Room, DataStore, backup
-      net/    search and routing
+      net/    search, routing and update check
       ui/     Compose screens, design system, map
     app/src/test/         unit and Robolectric behaviour tests
     app/src/androidTest/  instrumented tests
@@ -42,16 +42,13 @@ For your own release signature, create an untracked `keystore.properties` with `
 
 Maps: OpenFreeMap. Satellite: EOX Sentinel-2 cloudless 2016 (about 10 m per pixel), or your own HTTPS XYZ URL in
 Settings. Search: Photon. Road routing: FOSSGIS OSRM. These are free community services without uptime guarantees.
+Updates: the GitHub releases of this repository.
 See `docs/THIRD_PARTY.md` and `docs/PRIVACY.md`.
 
 ## Verification status
 
-- 67 JVM tests pass: geography, movement, timer, area and flight modes, GPX, schedules (API 28 and 36), the 1.0.0
-  database upgrade, and Robolectric tests of the service and screens. Lint: 0 errors, 20 warnings.
-- **Not run on any phone or emulator.** Samsung and Galaxy A55 compatibility is unverified, as are map rendering, the
-  real mock providers, the floating joystick, the Quick Settings tile and performance.
-- Instrumented tests compile but have not been run. Use `docs/A55_TEST_CHECKLIST.md`.
-- Robolectric cannot emulate Android's test providers or type into dialogs, so those paths are untested.
+See `docs/TEST_REPORT.md`. The owner reports that a build of this version runs smoothly on a Galaxy A55;
+no structured device testing has been recorded. To do that, use `docs/A55_TEST_CHECKLIST.md`.
 
 ## Known limitations
 
@@ -66,6 +63,8 @@ See `docs/THIRD_PARTY.md` and `docs/PRIVACY.md`.
 - Highway mode uses the car network at 100 km/h; it does not force motorways.
 - Moving the joystick during a route or "Move here" ends that automatic movement.
 - Accuracy is 4 m. Altitude is 0 m except in Flight mode, which climbs to 10,600 m in a straight great-circle path.
+- A daily schedule keeps the moment it was set for: after you change time zone it runs at the old local time.
+- The splash screen and launcher icon stay purple in every theme.
 - Uses the system font. Icons are adaptive only, which covers every supported Android version.
 - A running session does not restart after a reboot or process kill (schedules are re-armed). Aggressive battery settings can stop long sessions.
 - Samsung menu names vary by One UI version. The Developer options path was not checked against Samsung documentation.

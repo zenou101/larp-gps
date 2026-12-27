@@ -19,11 +19,11 @@ object Backup {
             .getOrElse { throw IllegalArgumentException("This is not a Larp GPS backup file") }
         require(items.length() <= 10_000) { "Backup has too many entries" }
         return (0 until items.length()).map { i ->
-            val o = items.getJSONObject(i)
-            val point = GeoPoint(o.getDouble("lat"), o.getDouble("lon"))
+            val o = requireNotNull(items.optJSONObject(i)) { "This backup file is damaged" }
+            val point = GeoPoint(o.optDouble("lat"), o.optDouble("lon"))
             require(point.isValid) { "Backup contains an invalid coordinate" }
             Favorite(
-                name = o.getString("name").take(120), lat = point.lat, lon = point.lon,
+                name = o.optString("name").ifBlank { "Saved location" }.take(120), lat = point.lat, lon = point.lon,
                 folder = o.optString("folder").take(60), icon = o.optString("icon", "pin"),
                 notes = o.optString("notes").take(2000), createdAt = o.optLong("createdAt", System.currentTimeMillis()),
             )

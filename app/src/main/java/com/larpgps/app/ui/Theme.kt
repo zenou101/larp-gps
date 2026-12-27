@@ -29,6 +29,7 @@ val Ink get() = Color(active.ink)
 val Muted get() = Color(active.muted)
 val Line get() = Color(active.line)
 val Success get() = if (active.light) Color(0xFF047857) else Color(0xFF34D399)
+val Warning get() = if (active.light) Color(0xFF92600A) else Color(0xFFFBBF24)
 val Danger get() = if (active.light) Color(0xFFB91C1C) else Color(0xFFF87171)
 
 /** User-tunable appearance values. [accent] is the glow intensity. */
@@ -36,6 +37,8 @@ val Danger get() = if (active.light) Color(0xFFB91C1C) else Color(0xFFF87171)
 data class Look(
     val accent: Float = 1f, val glass: Float = 0.8f, val reducedMotion: Boolean = false, val haptics: Boolean = true,
     val animation: Float = 1f, val compact: Boolean = false, val palette: Palette = Themes.palette(ThemeId.AMETHYST, 0, true),
+    /** Flat rendering for older or low-memory phones. */
+    val lite: Boolean = false,
 ) {
     val background get() = Color(palette.bg)
     /** 0 means no motion at all. */
@@ -46,7 +49,7 @@ data class Look(
 
 val LocalLook = staticCompositionLocalOf { Look() }
 
-fun Settings.look() = Look(accent, glass, reducedMotion, haptics, animation, compact, palette)
+fun Settings.look(lite: Boolean = false) = Look(accent, glass, reducedMotion, haptics, animation, compact, palette, lite)
 
 private fun style(size: Int, weight: FontWeight, height: Int, spacing: Float = 0f) =
     TextStyle(fontSize = size.sp, fontWeight = weight, lineHeight = height.sp, letterSpacing = spacing.sp)

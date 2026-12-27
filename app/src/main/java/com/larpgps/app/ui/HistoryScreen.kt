@@ -25,9 +25,8 @@ fun HistoryScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, header
 
     LazyColumn(Modifier.fillMaxSize().then(if (header) Modifier.statusBarsPadding() else Modifier).padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = bottom), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (header) item { Header("History") }
-        if (entries.isNotEmpty()) item { Pill("Clear all history", Modifier.fillMaxWidth(), Icons.Trash, Kind.DANGER) { clearing = true } }
         item {
-            Section("Recording") {
+            Section("") {
                 ToggleRow("Keep history", settings.historyEnabled, "Simulated locations only, stored on this phone") { on -> vm.update { it.copy(historyEnabled = on) } }
             }
         }
@@ -44,6 +43,9 @@ fun HistoryScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, header
                     IconButton({ vm.db { delete(e) } }) { Icon(Icons.Trash, "Delete entry", Modifier.size(19.dp), Muted) }
                 }
             }
+        }
+        if (entries.isNotEmpty()) item {
+            TextButton({ clearing = true }, Modifier.fillMaxWidth()) { Text("Clear all history", color = Danger) }
         }
         if (entries.isEmpty()) item {
             EmptyState(Icons.Clock, "No history", if (settings.historyEnabled) "Your simulated locations will appear here." else "History is turned off.")

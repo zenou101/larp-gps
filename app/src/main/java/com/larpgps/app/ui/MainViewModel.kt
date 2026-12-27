@@ -8,11 +8,13 @@ import androidx.lifecycle.viewModelScope
 import com.larpgps.app.core.*
 import com.larpgps.app.data.*
 import com.larpgps.app.larp
+import com.larpgps.app.net.NetException
 import com.larpgps.app.net.Place
 import com.larpgps.app.sim.Scheduler
 import com.larpgps.app.sim.SimService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import java.util.Locale
@@ -35,7 +37,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val sim = larp.simulator.state
     fun update(change: (Settings) -> Settings) = larp.settings.update(change)
 
-    private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.hold() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.hold() = this
+        .catch { ErrorLog.add("Database", it); emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val favorites = dao.favorites().hold()
     val folders = dao.folders().hold()
     val history = dao.history().hold()
@@ -52,18 +56,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun db(block: suspend LarpDao.() -> Unit) {
         viewModelScope.launch {
-            try { dao.block() } catch (e: CancellationException) { throw e } catch (e: Exception) { toast = "Could not save: ${e.message}" }
+            try { dao.block() } catch (e: CancellationException) { throw e } catch (e: Exception) { ErrorLog.add("Database", e); toast = "That change could not be saved. Check free storage." }
         }
     }
 
     // Selection
+
+    /** Page of the setup guide to show over the app, or null. Above 0 it is a single fix, not the whole guide. */
+    var setupStep by mutableStateOf<Int?>(null)
+
+    /** Step of the short tour on the map; 0 when it is not running. */
+    var tour by mutableIntStateOf(0)
+
+    fun checkForUpdates(manual: Boolean) {
+        viewModelScope.launch {
+            if (!manual) delay(3000) // Let the app finish opening first.
+            larp.updater.check(manual)
+        }
+    }
 
     private var naming: Job? = null
     private val previous = ArrayDeque<Selection?>()
 
     /** Set after a tap on the map, so an accidental one can be taken back. */
     var undoOffered by mutableStateOf(false)
-    val canUndo get() = previous.isNotEmpty()
+    val canUndo get() = undoDepth > 0
     private var undoDepth by mutableIntStateOf(0)
 
     fun select(point: GeoPoint, name: String? = null, region: String = "", fly: Boolean = false) {
@@ -124,7 +141,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun activate(point: GeoPoint, name: String) { show(point, name); activate(false) }
 
     fun pauseOrResume() = with(larp.simulator) { if (state.value.status == com.larpgps.app.sim.Status.PAUSED) resume() else pause() }
-    fun stop() { larp.simulator.stop(); message = null }
+    fun stop() {
+        if (larp.simulator.stopHere()) toast = "Stopped here. Stop again for your real GPS."
+        message = null
+        undoOffered = false
+    }
 
     /** One tap back to the real GPS: ends the session and removes every mock provider. */
     fun resetGps() {
@@ -144,6 +165,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         larp.simulator.setSpeed(mps)
         update { it.copy(speedMps = larp.simulator.state.value.speedMps) }
     }
+
+    private fun readable(e: Exception): String =
+        (e as? NetException)?.message ?: "Something went wrong. Try again.".also { ErrorLog.add("Network", e) }
 
     // Search
 
@@ -169,7 +193,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                searchError = e.message
+                searchError = readable(e)
             }
             searching = false
         }
@@ -202,17 +226,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val network: String? get() = travelMode.routing ?: "routed-car".takeIf { travelMode == TravelMode.CUSTOM && customRoads }
     val needsRoads get() = network != null
     val roadActive get() = needsRoads && roadPath.size >= 2
-    val routeLine: List<GeoPoint> get() = when {
+    // Derived once per change: a long track must not be measured again on every location update.
+    val routeLine: List<GeoPoint> by derivedStateOf { when {
         travelMode == TravelMode.AREA -> emptyList()
         roadActive -> roadPath
         travelMode == TravelMode.FLIGHT -> Geo.greatCircle(stops.map { it.point })
         else -> stops.map { it.point }
-    }
-    val routeLength: Double get() = routeLine.zipWithNext().sumOf { (a, b) -> Geo.distance(a, b) }
+    } }
+    val routeLength: Double by derivedStateOf { routeLine.zipWithNext().sumOf { (a, b) -> Geo.distance(a, b) } }
+    private val hasLine by derivedStateOf { routeLine.any { it != routeLine.first() } }
     val areaCenter: GeoPoint? get() = stops.lastOrNull()?.point ?: settings.value.selection?.point
     val areaName: String get() = stops.lastOrNull()?.name ?: settings.value.selection?.name ?: ""
     val canStartRoute get() = if (travelMode == TravelMode.AREA) areaCenter != null
-        else !routing && routeLine.distinct().size >= 2 && (!needsRoads || roadActive)
+        else !routing && hasLine && (!needsRoads || roadActive)
 
     fun chooseMode(mode: TravelMode) {
         if (mode == travelMode) return
@@ -227,7 +253,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun changeRouteSpeed(mps: Double) {
         routeSpeed = mps.coerceIn(MIN_SPEED_MPS, MAX_SPEED_MPS)
         val s = larp.simulator.state.value
-        if (s.running && s.mode != com.larpgps.app.sim.Mode.TELEPORT) larp.simulator.setSpeed(routeSpeed)
+        if (s.running && (s.mode == com.larpgps.app.sim.Mode.ROUTE || s.mode == com.larpgps.app.sim.Mode.AREA)) larp.simulator.setSpeed(routeSpeed)
     }
 
     fun addStop(point: GeoPoint, name: String) = updateStops(stops + Stop(point, name))
@@ -260,7 +286,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (roadPath.isEmpty()) routeError = e.message
+                if (roadPath.isEmpty()) routeError = readable(e)
             }
             routing = false
         }
@@ -283,11 +309,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val mode = travelMode
             val center = areaCenter
             routeError = if (mode == TravelMode.AREA) {
-                SimService.startArea(context, center!!, settings.value.areaRadius.toDouble(), routeName, routeSpeed)
+                if (center == null) "Choose a centre point first." else SimService.startArea(context, center, settings.value.areaRadius.toDouble(), routeName, routeSpeed)
             } else {
                 SimService.startRoute(context, RoutePath(routeLine), routeName, routeSpeed, if (mode == TravelMode.FLIGHT) FLIGHT_CRUISE_M else 0.0)
             }
-            if (routeError == null) { follow = true; camera = CameraRequest.To(larp.simulator.state.value.fix!!.point, 15.0) }
+            if (routeError == null) { follow = true; larp.simulator.state.value.fix?.let { camera = CameraRequest.To(it.point, 15.0) } }
         }
     }
 
@@ -295,7 +321,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun play(route: SavedRoute) {
         confirmed {
             message = SimService.startSaved(getApplication(), route)
-            if (message == null) { follow = true; tab = Tab.MAP; camera = CameraRequest.To(larp.simulator.state.value.fix!!.point, 15.0) }
+            if (message == null) { follow = true; tab = Tab.MAP; larp.simulator.state.value.fix?.let { camera = CameraRequest.To(it.point, 15.0) } }
         }
     }
 
@@ -309,8 +335,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveRoute() {
         if (!canStartRoute) { routeError = "Add a start and a destination before saving."; return }
         val route = current()
-        db { save(route) }
-        toast = "Route saved to Library"
+        db { save(route); toast = "Route saved to Library" }
     }
 
     fun load(route: SavedRoute) {
@@ -324,6 +349,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         routeSpeed = route.speedMps
         if (route.radius > 0) update { it.copy(areaRadius = route.radius.toFloat()) }
         update { it.copy(travelMode = travelMode) }
+        if (needsRoads && !roadActive) requestRoad()
     }
 
     fun reverseRoute() {
@@ -340,12 +366,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!daily && at <= System.currentTimeMillis()) { toast = "Pick a time in the future"; return }
         val first = if (daily && at <= System.currentTimeMillis()) Scheduler.nextDaily(at, System.currentTimeMillis()) else at
         val route = current()
-        viewModelScope.launch {
+        db {
             // Reuse an identical saved route rather than piling up copies.
-            val same = dao.routes().first().firstOrNull { it.copy(id = 0, createdAt = route.createdAt) == route }
-            val routeId = same?.id ?: run { dao.save(route); dao.routes().first().first { it.createdAt == route.createdAt }.id }
+            val same = routes().first().firstOrNull { it.copy(id = 0, createdAt = route.createdAt) == route }
+            val routeId = same?.id ?: save(route)
             val draft = Schedule(routeId = routeId, at = first, daily = daily)
-            val id = dao.save(draft)
+            val id = save(draft)
             Scheduler.arm(context, draft.copy(id = id))
             toast = "Scheduled"
         }
@@ -355,8 +381,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         if (enabled && !schedule.daily && schedule.at <= now) { toast = "That time has passed. Create a new schedule."; return }
         val changed = schedule.copy(enabled = enabled, at = if (enabled && schedule.daily && schedule.at <= now) Scheduler.nextDaily(schedule.at, now) else schedule.at)
-        db { save(changed) }
-        Scheduler.arm(getApplication(), changed)
+        db { save(changed); Scheduler.arm(getApplication(), changed) }
     }
 
     fun deleteSchedule(schedule: Schedule) {
@@ -381,7 +406,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                toast = "$failure: ${e.message}"
+                ErrorLog.add("Files", e, failure)
+                // Our own checks explain themselves; anything else gets plain advice.
+                toast = if (e is IllegalArgumentException && e.message != null) "$failure. ${e.message}." else "$failure. The file could not be read or written."
             }
         }
     }
@@ -392,8 +419,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         checkNotNull(resolver.openOutputStream(uri, "wt")) { "Cannot open file" }.use { it.write(text.toByteArray()) }
 
     fun exportGpx(uri: Uri) {
-        val text = Gpx.write(routeName, stops.map { it.point }, routeLine)
-        io("Export failed", { write(uri, text) }) { toast = "GPX exported" }
+        val name = routeName
+        val points = stops.map { it.point }
+        val line = routeLine
+        io("Export failed", { write(uri, Gpx.write(name, points, line)) }) { toast = "GPX exported" }
     }
 
     fun importGpx(uri: Uri) = io("Import failed", {
@@ -409,9 +438,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast = String.format(Locale.US, "Imported %d points", track.points.size)
     }
 
+    fun exportDiagnostics(uri: Uri, text: String) = io("Export failed", { write(uri, text) }) { toast = "Report saved" }
+
     fun exportFavorites(uri: Uri) {
-        viewModelScope.launch {
-            val text = Backup.export(dao.allFavorites())
+        db {
+            val text = Backup.export(allFavorites())
             io("Export failed", { write(uri, text) }) { toast = "Saved locations exported" }
         }
     }
@@ -437,13 +468,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearAllData() {
-        stop()
+        larp.simulator.stop()
+        message = null
         val context = getApplication<Application>()
         db {
             allSchedules().forEach { Scheduler.cancel(context, it.id) }
             clearSchedules(); clearFavorites(); clearFolders(); clearHistory(); clearRoutes(); clearSearches()
         }
-        previous.clear()
+        previous.clear(); undoDepth = 0
         updateStops(emptyList())
         update { it.copy(selection = null, camera = "") }
         toast = "Local data cleared"

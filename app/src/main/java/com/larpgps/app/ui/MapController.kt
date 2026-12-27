@@ -1,7 +1,9 @@
 package com.larpgps.app.ui
 
 import android.animation.ValueAnimator
+import android.content.ComponentCallbacks
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -22,6 +24,8 @@ import com.larpgps.app.data.ThemeId
 import com.larpgps.app.data.Themes
 import com.larpgps.app.data.MapStyle
 import com.larpgps.app.data.Settings
+import com.larpgps.app.larp
+import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -82,7 +86,7 @@ private fun satelliteStyle(settings: Settings): String {
     val tiles = org.json.JSONArray().put(custom ?: SATELLITE_DEFAULT).toString()
     val maxZoom = if (custom != null) 19 else 14
     return """{"version":8,"sources":{"sat":{"type":"raster","tiles":$tiles,"tileSize":256,"maxzoom":$maxZoom}},
-        "layers":[{"id":"bg","type":"background","paint":{"background-color":"#08080C"}},{"id":"sat","type":"raster","source":"sat"}]}"""
+        "layers":[{"id":"bg","type":"background","paint":{"background-color":"${Themes.hex(settings.palette.bg)}"}},{"id":"sat","type":"raster","source":"sat"}]}"""
 }
 
 /** Owns the MapLibre view and the overlays drawn on top of the base style. */
@@ -110,10 +114,18 @@ class MapController(private val context: Context) {
     private var glide: ValueAnimator? = null
     private var pulse: ValueAnimator? = null
     private var pulseAllowed = true
+    /** The map tab is showing. */
     private var visible = true
+    /** The app is on screen. */
+    private var foreground = true
+    private val drawing get() = visible && foreground
 
     fun attach(view: MapView, settings: Settings, initial: GeoPoint?) {
-        view.addOnDidFailLoadingMapListener { onError("The map provider is unavailable. Check your connection.") }
+        view.addOnDidFailLoadingMapListener {
+            context.larp.mapStatus = "Could not load"
+            onError("The map could not be loaded. Check your connection.")
+        }
+        view.addOnDidFinishLoadingStyleListener { context.larp.mapStatus = "Working"; onError(null) }
         view.getMapAsync { m ->
             map = m
             m.uiSettings.isCompassEnabled = false
@@ -121,16 +133,16 @@ class MapController(private val context: Context) {
             m.uiSettings.isAttributionEnabled = false
             m.setMaxZoomPreference(19.0)
             // Reopen where the map was left, otherwise at the simulated or selected point.
-            val saved = settings.camera.split(',').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 3 }
+            val saved = settings.camera.split(',').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 3 && GeoPoint(it[0], it[1]).isValid && it[2] in 0.0..22.0 }
             val start = saved?.let { GeoPoint(it[0], it[1]) } ?: initial ?: GeoPoint(20.0, 0.0)
             val zoom = saved?.get(2) ?: if (initial == null) 1.2 else 13.0
             m.cameraPosition = CameraPosition.Builder().target(start.latLng()).zoom(zoom).build()
             m.addOnCameraIdleListener {
                 val c = m.cameraPosition
-                c.target?.let { onCamera(String.format(java.util.Locale.US, "%.6f,%.6f,%.2f", it.latitude, it.longitude, c.zoom)) }
+                c.target?.let { onCamera(String.format(java.util.Locale.US, "%.6f,%.6f,%.2f", it.latitude, GeoPoint(0.0, Geo.normalizeLon(it.longitude)).lon, c.zoom)) }
             }
-            m.addOnMapClickListener { onPick(GeoPoint(it.latitude, it.longitude)); true }
-            m.addOnMapLongClickListener { onPick(GeoPoint(it.latitude, it.longitude)); true }
+            m.addOnMapClickListener { onPick(GeoPoint(it.latitude, Geo.normalizeLon(it.longitude))); true }
+            m.addOnMapLongClickListener { onPick(GeoPoint(it.latitude, Geo.normalizeLon(it.longitude))); true }
             m.addOnCameraMoveStartedListener { if (it == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) onUserPan() }
             m.addOnCameraMoveListener { bearing.floatValue = m.cameraPosition.bearing.toFloat() }
             setStyle(settings)
@@ -255,13 +267,17 @@ class MapController(private val context: Context) {
     fun showActive(point: GeoPoint?, durationMs: Int, follow: Boolean) {
         val from = active
         glide?.cancel()
-        if (point == null || from == null || durationMs <= 0 || kotlin.math.abs(point.lon - from.lon) > 1 || kotlin.math.abs(point.lat - from.lat) > 1) {
+        if (point == null || from == null || !drawing || durationMs <= 0 || kotlin.math.abs(point.lon - from.lon) > 1 || kotlin.math.abs(point.lat - from.lat) > 1) {
             active = point; setPoint("active", point)
         } else {
             glide = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = durationMs.toLong()
                 interpolator = LinearInterpolator()
+                var drawnAt = 0L
                 addUpdateListener {
+                    // 30 updates a second look smooth here; a 120 Hz screen would otherwise quadruple the work.
+                    if (it.currentPlayTime - drawnAt < 32 && it.animatedFraction < 1f) return@addUpdateListener
+                    drawnAt = it.currentPlayTime
                     val k = (it.animatedValue as Float).toDouble()
                     active = GeoPoint(from.lat + (point.lat - from.lat) * k, from.lon + (point.lon - from.lon) * k)
                     setPoint("active", active)
@@ -269,24 +285,28 @@ class MapController(private val context: Context) {
                 start()
             }
         }
-        if (follow && point != null) map?.easeCamera(CameraUpdateFactory.newLatLng(point.latLng()), durationMs.coerceAtLeast(1), false)
+        if (follow && drawing && point != null) map?.easeCamera(CameraUpdateFactory.newLatLng(point.latLng()), durationMs.coerceAtLeast(1), false)
         updatePulse()
     }
 
     fun setPulse(allowed: Boolean) { pulseAllowed = allowed; updatePulse() }
-    fun setVisible(value: Boolean) { visible = value; updatePulse() }
+    fun setVisible(value: Boolean) { visible = value; settle() }
+    fun setForeground(value: Boolean) { foreground = value; settle() }
+    private fun settle() { if (!drawing) glide?.end(); updatePulse() }
 
     private fun updatePulse() {
-        val wanted = pulseAllowed && visible && active != null && style != null
+        val wanted = pulseAllowed && drawing && active != null && style != null
         if (!wanted) { pulse?.cancel(); pulse = null; return }
         if (pulse != null) return
         pulse = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1800
             repeatCount = ValueAnimator.INFINITE
-            var frame = 0
+            var drawnAt = 0L
             addUpdateListener {
-                // Every third frame is plenty for a soft pulse and saves power.
-                if (frame++ % 3 != 0) return@addUpdateListener
+                // Twenty frames a second is plenty for a soft pulse and saves power.
+                val t = it.currentPlayTime
+                if (t - drawnAt in 0..49) return@addUpdateListener
+                drawnAt = t
                 val k = it.animatedValue as Float
                 style?.getLayer("active-pulse")?.setProperties(circleRadius(10f + 22f * k), circleOpacity(0.35f * (1 - k)))
             }
@@ -320,20 +340,30 @@ fun MapHost(controller: MapController, settings: Settings, initial: GeoPoint?) {
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> { view.onStart(); controller.setVisible(true) }
+                Lifecycle.Event.ON_START -> { view.onStart(); controller.setForeground(true) }
                 Lifecycle.Event.ON_RESUME -> view.onResume()
                 Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_STOP -> { controller.setVisible(false); view.onStop() }
+                Lifecycle.Event.ON_STOP -> { controller.setForeground(false); view.onStop() }
                 else -> Unit
             }
         }
         owner.lifecycle.addObserver(observer)
+        val memory = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            @Deprecated("Deprecated in Java") override fun onLowMemory() = view.onLowMemory()
+        }
+        context.registerComponentCallbacks(memory)
         onDispose {
+            context.unregisterComponentCallbacks(memory)
             owner.lifecycle.removeObserver(observer)
             controller.release()
             view.onPause(); view.onStop(); view.onDestroy()
         }
     }
-    LaunchedEffect(settings.mapStyle, settings.satelliteUrl, settings.palette) { controller.setStyle(settings) }
+    LaunchedEffect(settings.mapStyle, settings.satelliteUrl, settings.palette) {
+        // Dragging the custom colour slider should not reload the map for every step.
+        if (controller.ready.value) delay(200)
+        controller.setStyle(settings)
+    }
     AndroidView(factory = { view.also { controller.attach(it, settings, initial) } }, modifier = Modifier.fillMaxSize())
 }

@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
-import android.util.Log
+import com.larpgps.app.data.ErrorLog
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -18,6 +18,7 @@ import com.larpgps.app.R
 import com.larpgps.app.core.FLIGHT_CRUISE_M
 import com.larpgps.app.core.Geo
 import com.larpgps.app.core.GeoPoint
+import com.larpgps.app.core.Motion
 import com.larpgps.app.core.RoutePath
 import com.larpgps.app.core.TravelMode
 import com.larpgps.app.data.SavedRoute
@@ -26,6 +27,13 @@ import com.larpgps.app.core.Stick
 import com.larpgps.app.larp
 import kotlinx.coroutines.*
 
+/** Something the user must fix first. [step] is the setup page that explains it, if there is one. */
+enum class Issue(val message: String, val step: Int?) {
+    MOCK_APP("Larp GPS is not chosen as the mock location app.", 3),
+    PERMISSION("Location permission is missing.", 4),
+    LOCATION_OFF("Location is turned off on this phone.", null),
+}
+
 /** Keeps the simulation alive in the background and drives its clock. Never restarts itself. */
 class SimService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -33,6 +41,9 @@ class SimService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var overlay: OverlayJoystick? = null
     private var shownKey = ""
+    /** This instance has begun to stop. Cleared if a new session reaches it before Android destroys it. */
+    private var finished = false
+    private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,27 +55,32 @@ class SimService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val sim = larp.simulator
+        lastStartId = startId
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(sim.state.value),
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
         } catch (e: Exception) {
-            Log.e(TAG, "Cannot enter foreground", e)
+            ErrorLog.add(TAG, e, "Cannot enter foreground")
             sim.fail("Android blocked the background service. Open Larp GPS and start again.")
             postError("Larp GPS could not start", "Android blocked the background service. Open Larp GPS and start again.")
             stopSelf()
             return START_NOT_STICKY
         }
+        alive = true
         when (intent?.action) {
             ACTION_PAUSE -> sim.pause()
             ACTION_RESUME -> sim.resume()
-            ACTION_STOP -> sim.stop()
+            ACTION_STOP -> sim.stopHere()
         }
-        if (!sim.state.value.running) shutdown() else if (loop == null) run()
+        // A stop followed quickly by a start can land here again, so the clock may need restarting.
+        if (!sim.state.value.running) shutdown() else if (loop == null || finished) { finished = false; run() }
         return START_NOT_STICKY
     }
 
     private fun run() {
         @Suppress("WakelockTimeout") // Held only while a session is active; released in onDestroy.
+        wakeLock?.takeIf { it.isHeld }?.release()
+        shownKey = ""
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LarpGPS:sim").apply { setReferenceCounted(false); acquire() }
         val sim = larp.simulator
@@ -76,18 +92,23 @@ class SimService : Service() {
             launch {
                 sim.state.collect { s ->
                     if (!s.running) { shutdown(); return@collect }
-                    val key = "${s.status}|${s.name}|${s.mode}"
-                    if (key != shownKey) { shownKey = key; post(s) }
+                    val key = "${s.status}|${s.name}|${s.mode}|${s.travelling}"
+                    if (key != shownKey) { shownKey = key; post(s, force = true) }
                 }
             }
             while (isActive) {
-                delay(100)
                 val config = larp.settings.value
+                val s = sim.state.value
+                val resting = s.status == Status.PAUSED || s.motion == Motion.Hold
+                // A still position needs only the once-a-second refresh that a real GPS gives.
+                val normal = if (resting) maxOf(config.updateMs, 1000) else config.updateMs
+                // Poll quickly only while a joystick could be touched, so idle sessions sleep longer.
+                val steerable = config.joystickEnabled || config.overlayEnabled
+                delay(if (steerable) 100L else normal.toLong())
                 sim.deadZone = config.deadZone.toDouble()
                 sim.sensitivity = config.sensitivity.toDouble()
                 val now = SystemClock.elapsedRealtime()
-                // Tick faster while the stick is held so steering stays responsive.
-                val interval = if (sim.stick != Stick()) minOf(config.updateMs, 200) else config.updateMs
+                val interval = if (sim.stick != Stick() || s.mode == Mode.JOYSTICK && (s.fix?.speed ?: 0.0) > 0) minOf(config.updateMs, 200) else normal
                 if (now - last < interval) continue
                 sim.tick((now - last) / 1000.0)
                 last = now
@@ -97,7 +118,12 @@ class SimService : Service() {
         }
     }
 
-    private fun post(state: SimState) {
+    private var postedText = ""
+
+    private fun post(state: SimState, force: Boolean = false) {
+        val text = state.fix?.point?.pretty().orEmpty()
+        if (!force && text == postedText) return
+        postedText = text
         if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             @Suppress("MissingPermission")
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification(state))
@@ -105,12 +131,19 @@ class SimService : Service() {
     }
 
     private fun shutdown() {
+        if (finished) return
+        finished = true
+        alive = false
         val state = larp.simulator.state.value
+        // Stop the clock now: this instance may outlive the stop request and must not drive a newer session.
+        loop?.cancel()
+        wakeLock?.takeIf { it.isHeld }?.release()
         overlay?.remove()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         if (state.status == Status.ERROR && state.error != null) postError("Larp GPS simulation stopped", state.error)
         if (state.endedByTimer) postError("Session timer finished", "Simulation stopped and your real GPS is back.")
-        stopSelf()
+        // Ignored by Android when a newer start is already queued, which then restarts the clock above.
+        stopSelfResult(lastStartId)
     }
 
     @Suppress("MissingPermission")
@@ -140,16 +173,17 @@ class SimService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp())
             .addAction(0, if (paused) "Resume" else "Pause", action(if (paused) ACTION_RESUME else ACTION_PAUSE, 1))
-            .addAction(0, "Stop", action(ACTION_STOP, 2))
+            .addAction(0, if (s.travelling) "Stop here" else "Stop", action(ACTION_STOP, 2))
             .build()
     }
 
     override fun onDestroy() {
+        if (!finished) alive = false
         scope.cancel()
         overlay?.remove()
         wakeLock?.takeIf { it.isHeld }?.release()
         // Reached with a live session only if the system tore the service down.
-        if (larp.simulator.state.value.running) larp.simulator.fail("The background service was stopped by Android.")
+        if (!finished && larp.simulator.state.value.running) larp.simulator.fail("The background service was stopped by Android.")
         super.onDestroy()
     }
 
@@ -158,6 +192,8 @@ class SimService : Service() {
         private const val CHANNEL = "simulation"
         private const val NOTIFICATION_ID = 1
         private const val ERROR_ID = 2
+        /** Name of the short session run by the setup check; it is left out of history. */
+        const val TEST_NAME = "Setup check"
         const val ACTION_PAUSE = "com.larpgps.app.PAUSE"
         const val ACTION_RESUME = "com.larpgps.app.RESUME"
         const val ACTION_STOP = "com.larpgps.app.STOP"
@@ -168,19 +204,25 @@ class SimService : Service() {
                     .apply { description = "Shows the active location simulation" })
         }
 
-        /** Why a simulation cannot start right now, or null when it can. */
-        fun blocker(context: Context): String? = when {
-            !AndroidMockSink.hasFineLocation(context) -> "Precise location permission is needed to run the background service."
-            !AndroidMockSink.isMockAuthorized(context) -> "Select Larp GPS as the mock location app in Developer options."
-            !context.getSystemService(android.location.LocationManager::class.java).isLocationEnabled -> "Location is turned off on this device."
+        /** True while a service instance is in the foreground. */
+        @Volatile var alive = false
+            private set
+
+        /** What stops a simulation from starting right now, or null when nothing does. */
+        fun issue(context: Context): Issue? = when {
+            !AndroidMockSink.isMockAuthorized(context) -> Issue.MOCK_APP
+            !AndroidMockSink.hasFineLocation(context) -> Issue.PERMISSION
+            !context.getSystemService(android.location.LocationManager::class.java).isLocationEnabled -> Issue.LOCATION_OFF
             else -> null
         }
+
+        fun blocker(context: Context): String? = issue(context)?.message
 
         private fun launch(context: Context) {
             try {
                 ContextCompat.startForegroundService(context, Intent(context, SimService::class.java))
             } catch (e: Exception) {
-                Log.e(TAG, "Start refused", e)
+                ErrorLog.add(TAG, e, "Start refused")
                 context.larp.simulator.fail("Android refused to start the background service.")
             }
         }
