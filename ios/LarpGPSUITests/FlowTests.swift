@@ -153,6 +153,20 @@ final class FlowTests: XCTestCase {
             // The open tab leads back, like the arrow at the top.
             if page == "Updates" { app.buttons["tab-Settings"].tap() } else { app.navigationBars.buttons.firstMatch.tap() }
         }
+
+        // The tutorial can be shown again, and skipping it leads back to the map.
+        app.buttons["tab-Settings"].tap()
+        let help = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Help'")).firstMatch
+        XCTAssertTrue(help.waitForExistence(timeout: 60))
+        for _ in 0..<4 where help.frame.maxY > app.buttons["tab-Settings"].frame.minY - 10 { app.swipeUp(velocity: .slow) }
+        help.tap()
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show the tutorial'")).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 60))
+        again.tap()
+        XCTAssertTrue(app.buttons["Skip tutorial"].waitForExistence(timeout: 60))
+        app.buttons["Skip tutorial"].tap()
+        XCTAssertTrue(app.buttons["Skip tutorial"].waitForNonExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Stop simulation"].waitForExistence(timeout: 60), "The app closed when the tutorial was skipped")
     }
 
     /// Start and destination lie on the open part of the map, not underneath the bar or the panel.

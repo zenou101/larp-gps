@@ -344,7 +344,8 @@ private struct Tour: View {
 
     var body: some View {
         let last = app.tour >= Self.steps.count
-        let step = Self.steps[min(app.tour, Self.steps.count) - 1]
+        // The card is drawn once more while it goes away, when the step is already 0.
+        let step = Self.steps[min(max(app.tour, 1), Self.steps.count) - 1]
         VStack(alignment: .leading, spacing: 6) {
             Text("\(app.tour) of \(Self.steps.count)").font(.caption.weight(.medium)).foregroundStyle(look.accentLight)
             Text(step.0).font(.headline).accessibilityAddTraits(.isHeader)
