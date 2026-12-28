@@ -85,6 +85,7 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
         }
 
         if (!vm.hasRoute) {
+            vm.restoreRoute?.let { undo -> item { Pill("Undo clear route", Modifier.fillMaxWidth(), Icons.Undo, onClick = undo) } }
             item {
                 Card {
                     Icon(Icons.Route, null, Modifier.padding(top = 4.dp).size(30.dp), AccentLight)
@@ -113,6 +114,7 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
                         Pill("View on map", Modifier.weight(1f), Icons.Map) { vm.viewRoute() }
                         Pill("New route", Modifier.weight(1f), Icons.Plus) { vm.newRoute() }
                     }
+                    Pill("Clear route", Modifier.padding(top = 8.dp).fillMaxWidth(), Icons.Trash, Kind.DANGER) { vm.removeRoute() }
                 }
             }
             item {
@@ -146,7 +148,6 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
                             LinkRow("Rename", vm.routeTitle, Icons.Edit) { naming = true }
                             if (!area) LinkRow("Export as GPX", "Saves a file other apps can open", Icons.Share) { export.launch("larpgps-route.gpx") }
                             LinkRow("Import a GPX file", "Replaces this route", Icons.Update) { pickGpx() }
-                            LinkRow("Clear route", icon = Icons.Trash) { vm.clearRoute() }
                         }
                     }
                 }

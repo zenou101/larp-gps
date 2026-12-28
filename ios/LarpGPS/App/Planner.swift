@@ -65,6 +65,10 @@ final class Planner {
     /// Changing one point of a finished route, so confirming returns to the preview.
     private(set) var editing = false
 
+    /// Puts back a route just removed, while that is on offer.
+    private(set) var restore: (() -> Void)?
+    @ObservationIgnored private var restoreTask: Task<Void, Never>?
+
     private var editIndex: Int?
     @ObservationIgnored private var laterEnd: Stop?
     @ObservationIgnored private var viewing = false
@@ -321,8 +325,27 @@ final class Planner {
         requestRoad()
     }
 
+    /// Clears the route at the user's request and offers to take that back for a few seconds.
+    func remove() {
+        let old = (stops: stops, road: road, mode: mode, speed: speed, name: name)
+        clear()
+        restore = { [weak self] in
+            guard let self else { return }
+            self.cancelRouting()
+            self.restoreTask?.cancel(); self.restore = nil
+            self.stops = old.stops; self.road = old.road; self.mode = old.mode; self.speed = old.speed; self.name = old.name
+            self.app?.settings.travelMode = old.mode
+            if self.needsRoads, !self.roadReady { self.requestRoad() }
+        }
+        restoreTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { self?.restore = nil }
+        }
+    }
+
     func clear() {
         cancelRouting()
+        restoreTask?.cancel(); restore = nil
         stops = []; road = []; name = ""; step = nil; draft = nil; editing = false; editIndex = nil; undo = nil
     }
 

@@ -3,8 +3,7 @@
 Native Swift app (SwiftUI, MapKit, Core Location) with no third-party code. iPhone only, iOS 17 and newer, version 1.3.0.
 It is separate from the Android project in the folder above.
 
-**Status: this code has not been compiled or run yet.** It was written on Windows, where Apple's tools do not exist. The
-first build has to happen on a Mac or on GitHub's macOS machines. See [TEST_REPORT.md](docs/TEST_REPORT.md).
+**Status: it compiles and its unit tests pass on GitHub's macOS machines. It has not run on a real iPhone.** See [TEST_REPORT.md](docs/TEST_REPORT.md).
 
 - No Mac or iPhone? Read [TESTING_ON_WINDOWS.md](docs/TESTING_ON_WINDOWS.md).
 - What iPhones allow: [LOCATION_SIMULATION.md](docs/LOCATION_SIMULATION.md).

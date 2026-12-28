@@ -433,6 +433,23 @@ class ScreenTest {
         assertEquals("First", app.settings.value.selection!!.name)
     }
 
+    @Test fun satellitePhotosGiveWayToStreetsUpClose() {
+        val settings = app.settings.value.copy(mapStyle = com.larpgps.app.data.MapStyle.SATELLITE)
+        val style = org.json.JSONObject(satelliteStyle(app, settings))
+        val layers = style.getJSONArray("layers").let { l -> List(l.length()) { l.getJSONObject(it) } }
+        assertEquals("the photos lie on top", "sat", layers.last().getString("id"))
+        assertEquals(SATELLITE_FADE_TO, layers.last().getDouble("maxzoom"), 0.0)
+        val streets = layers.dropLast(1).filter { it.getString("type") != "background" }
+        assertTrue(streets.size > 10)
+        assertTrue("no street data is requested under the photos", streets.all { it.getDouble("minzoom") >= SATELLITE_FADE_FROM })
+        assertTrue(attributionFor(settings).contains("OpenStreetMap"))
+        java.io.File(System.getProperty("java.io.tmpdir"), "larp-satellite.json").writeText(style.toString())
+        // A provider chosen by the user is shown as it is, at every zoom.
+        val own = org.json.JSONObject(satelliteStyle(app, settings.copy(satelliteUrl = "https://example.com/{z}/{x}/{y}.jpg")))
+        assertEquals(2, own.getJSONArray("layers").length())
+        assertEquals(19, own.getJSONObject("sources").getJSONObject("sat").getInt("maxzoom"))
+    }
+
     @Test fun themePickerChangesTheTheme() {
         show {
             val settings by vm.settings.collectAsStateWithLifecycle()
@@ -468,6 +485,47 @@ class ScreenTest {
         rule.onNodeWithText("Flight").performScrollTo().tap()
         assertEquals(com.larpgps.app.core.TravelMode.FLIGHT, vm.travelMode)
         assertEquals(800 / 3.6, vm.routeSpeed, 1e-9)
+    }
+
+    @Test fun routeCanBeClearedFromTheRoutesScreenAndBroughtBack() {
+        show { RoutesScreen(vm, 80.dp) {} }
+        rule.runOnIdle {
+            vm.chooseMode(com.larpgps.app.core.TravelMode.STRAIGHT)
+            vm.addStop(GeoPoint(0.0, 0.0), "First"); vm.addStop(GeoPoint(0.0, 0.01), "Second"); vm.routeName = "Trip"
+        }
+        // Visible without opening the options.
+        await("Clear route")
+        rule.onAllNodesWithText("At the destination").assertCountEquals(0)
+        rule.onNodeWithText("Clear route").performScrollTo().tap()
+        await("Choose starting location")
+        assertFalse(vm.hasRoute)
+        rule.onNodeWithText("Undo clear route").tap()
+        await("Start route")
+        assertEquals(listOf("First", "Second"), vm.stops.map { it.name }); assertEquals("Trip", vm.routeName)
+        rule.runOnIdle { vm.clearRoute() }
+        assertNull("wiping data offers no undo", vm.restoreRoute)
+    }
+
+    @Test fun mapOffersClearRouteOnlyOnceTheJourneyHasEnded() {
+        authorise()
+        map()
+        rule.runOnIdle {
+            vm.chooseMode(com.larpgps.app.core.TravelMode.STRAIGHT)
+            vm.addStop(GeoPoint(0.0, 0.0), "A"); vm.addStop(GeoPoint(0.0, 0.001), "B")
+            vm.changeRouteSpeed(20.0)
+            vm.startRoute()
+        }
+        await("Stop here")
+        rule.onAllNodesWithText("Clear route").assertCountEquals(0)
+        rule.runOnIdle { repeat(20) { app.simulator.tick(1.0) } }
+        await("Clear route")
+        val here = app.simulator.state.value.fix!!.point
+        rule.onNodeWithText("Clear route").tap()
+        assertFalse(vm.hasRoute)
+        assertTrue("clearing the route does not end the simulation", app.simulator.state.value.running)
+        assertEquals(here, app.simulator.state.value.fix!!.point)
+        await("Undo clear route")
+        rule.runOnIdle { vm.resetGps() }
     }
 
     private fun plan() = show {

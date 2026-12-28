@@ -46,6 +46,7 @@ struct RoutesScreen: View {
 
     @ViewBuilder
     private func empty(_ planner: Planner) -> some View {
+        if let undo = planner.restore { Pill(text: "Undo clear route", icon: "arrow.uturn.backward", action: undo) }
         Card {
             Image(systemName: Tab.routes.icon).font(.title).foregroundStyle(look.accentLight).accessibilityHidden(true)
             Text("Plan a route").font(.title3.weight(.semibold)).padding(.top, 10)
@@ -72,6 +73,7 @@ struct RoutesScreen: View {
                 Pill(text: "View on map", icon: "map") { planner.view() }
                 Pill(text: "New route", icon: "plus") { planner.newRoute() }
             }.padding(.top, 8)
+            Pill(text: "Clear route", icon: "trash", kind: .danger) { planner.remove() }.padding(.top, 8)
         }
         Card {
             Button { Haptic.tap(look); withAnimation(look.animation()) { options.toggle() } } label: {
@@ -113,7 +115,6 @@ struct RoutesScreen: View {
                     }
                 }
                 LinkRow(title: "Import a GPX file", subtitle: "Replaces this route", icon: "square.and.arrow.down") { importing = true }
-                LinkRow(title: "Clear route", icon: "trash", role: .destructive) { planner.clear() }
             }
         }
     }

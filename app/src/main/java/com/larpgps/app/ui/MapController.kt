@@ -47,6 +47,8 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val SATELLITE_DEFAULT = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
 private const val SATELLITE_CREDIT = "Sentinel-2 cloudless (s2maps.eu) by EOX IT Services GmbH, contains modified Copernicus Sentinel data 2016 & 2017, CC BY 4.0"
@@ -54,7 +56,7 @@ private const val SATELLITE_CREDIT = "Sentinel-2 cloudless (s2maps.eu) by EOX IT
 fun attributionFor(settings: Settings): String = when (settings.mapStyle) {
     MapStyle.SATELLITE ->
         if (settings.satelliteUrl.isNotBlank()) settings.satelliteAttribution.ifBlank { "Imagery from your custom provider" }
-        else SATELLITE_CREDIT
+        else "$SATELLITE_CREDIT\n\nStreets when zoomed in: OpenFreeMap © OpenMapTiles · Data © OpenStreetMap contributors"
     else -> "OpenFreeMap © OpenMapTiles · Data © OpenStreetMap contributors"
 }
 
@@ -82,12 +84,28 @@ fun themedStyle(context: Context, palette: Palette): String {
 
 fun validTileTemplate(url: String) = url.startsWith("https://") && listOf("{z}", "{x}", "{y}").all { it in url }
 
-private fun satelliteStyle(settings: Settings): String {
+/** Zoom levels between which the built-in photos, about 10 m per pixel, give way to the street map. */
+const val SATELLITE_FADE_FROM = 13.0
+const val SATELLITE_FADE_TO = 14.25
+
+/** Satellite photos. The built-in ones turn into the sharp light street map when zoomed in further than they can show. */
+fun satelliteStyle(context: Context, settings: Settings): String {
     val custom = settings.satelliteUrl.takeIf(::validTileTemplate)
-    val tiles = org.json.JSONArray().put(custom ?: SATELLITE_DEFAULT).toString()
-    val maxZoom = if (custom != null) 19 else 14
-    return """{"version":8,"sources":{"sat":{"type":"raster","tiles":$tiles,"tileSize":256,"maxzoom":$maxZoom}},
-        "layers":[{"id":"bg","type":"background","paint":{"background-color":"${Themes.hex(settings.palette.bg)}"}},{"id":"sat","type":"raster","source":"sat"}]}"""
+    val source = JSONObject().put("type", "raster").put("tiles", JSONArray().put(custom ?: SATELLITE_DEFAULT)).put("tileSize", 256)
+    val photos = JSONObject().put("id", "sat").put("type", "raster").put("source", "sat")
+    if (custom != null) {
+        val background = JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", Themes.hex(settings.palette.bg)))
+        return JSONObject().put("version", 8).put("sources", JSONObject().put("sat", source.put("maxzoom", 19)))
+            .put("layers", JSONArray().put(background).put(photos)).toString()
+    }
+    val style = JSONObject(themedStyle(context, Themes.palette(ThemeId.PEARL, 0, false)))
+    style.getJSONObject("sources").put("sat", source.put("maxzoom", 14))
+    val layers = style.getJSONArray("layers")
+    // Streets are neither downloaded nor drawn while the photos cover them.
+    for (i in 0 until layers.length()) layers.getJSONObject(i).let { if (it.getString("type") != "background") it.put("minzoom", maxOf(it.optDouble("minzoom", 0.0), SATELLITE_FADE_FROM)) }
+    val fade = JSONArray("""["interpolate",["linear"],["zoom"],$SATELLITE_FADE_FROM,1,$SATELLITE_FADE_TO,0]""")
+    layers.put(photos.put("maxzoom", SATELLITE_FADE_TO).put("paint", JSONObject().put("raster-opacity", fade)))
+    return style.toString()
 }
 
 /** Owns the MapLibre view and the overlays drawn on top of the base style. */
@@ -168,7 +186,7 @@ class MapController(private val context: Context) {
         val builder = when (settings.mapStyle) {
             MapStyle.DARK -> Style.Builder().fromJson(themedStyle(context, palette))
             MapStyle.STANDARD -> Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")
-            MapStyle.SATELLITE -> Style.Builder().fromJson(satelliteStyle(settings))
+            MapStyle.SATELLITE -> Style.Builder().fromJson(satelliteStyle(context, settings))
         }
         m.setStyle(builder) { loaded -> style = loaded; install(loaded) }
     }

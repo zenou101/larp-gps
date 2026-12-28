@@ -16,6 +16,10 @@ Installs over 1.2.0 and older and keeps saved places, routes, history and settin
 **Routes screen**
 - Empty distances, times, disabled buttons and the empty schedule list no longer appear before there is a route.
 - Travel modes, repeat, reverse, save, schedule, rename and GPX are under "Route options".
+- "Clear route" is a red button on the route card, and on the map once a journey has ended. It can be undone for a few seconds.
+
+**Satellite map**
+- Zooming in close no longer ends in a blur. The free photos show about 10 m per pixel, so the sharp street map fades in where they run out. Your own provider in Settings is still shown at every zoom.
 
 **Everywhere**
 - Choices that were cut off at the screen edge now wrap onto the next line: travel modes, repeat, timer, speeds, folders.

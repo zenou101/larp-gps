@@ -451,7 +451,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         tab = Tab.ROUTES
     }
 
+    /** Puts back a route removed with [removeRoute], or null once the offer has passed. */
+    var restoreRoute by mutableStateOf<(() -> Unit)?>(null)
+        private set
+    private var restoreJob: Job? = null
+
+    /** Clears the route at the user's request and offers to take that back for a few seconds. */
+    fun removeRoute() {
+        val oldStops = stops; val oldRoad = roadPath; val oldName = routeName
+        clearRoute()
+        restoreRoute = {
+            restoreJob?.cancel(); restoreRoute = null
+            routeJob?.cancel(); routing = false; routeError = null
+            stops = oldStops; roadPath = oldRoad; routeName = oldName
+            if (needsRoads && !roadActive) requestRoad()
+        }
+        restoreJob?.cancel()
+        restoreJob = viewModelScope.launch { delay(6000); restoreRoute = null }
+    }
+
     fun clearRoute() {
+        restoreJob?.cancel(); restoreRoute = null
         updateStops(emptyList()); routeName = ""
         plan = null; draft = null; planEditing = false
     }

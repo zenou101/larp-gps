@@ -5,8 +5,8 @@ build ran smoothly on a Galaxy A55; that says nothing yet about the new route pl
 
 | Check | Result |
 |---|---|
-| JVM and Robolectric tests | 118 run, 118 passed, 0 skipped (1.2.0: 111) |
-| Android lint | 0 errors, 18 warnings |
+| JVM and Robolectric tests | 121 run, 121 passed, 0 skipped (1.2.0: 111) |
+| Android lint | 0 errors, 19 warnings |
 | Release, debug and instrumented-test builds | Compile |
 | APK signature | Valid, same certificate as 1.2.0; version code 3 to 4 |
 | Permissions compared with 1.2.0 | Unchanged |
@@ -15,6 +15,8 @@ build ran smoothly on a Galaxy A55; that says nothing yet about the new route pl
 ## New automated tests
 - The whole guided flow from the first button to a running route, with no simulation or pin change before Start.
 - Back, cancel, restoring the previous route, duplicate points, adding, moving and removing stops, areas.
+- Clear route on the route card and on the map, only once the journey has ended, and undoing it.
+- Satellite photos hand over to the street map up close. The result was also drawn with MapLibre in a desktop browser.
 - Search and coordinates fill the route marker, not the map pin.
 - The Routes screen shows no zeros, dead buttons or empty panels before a route exists.
 

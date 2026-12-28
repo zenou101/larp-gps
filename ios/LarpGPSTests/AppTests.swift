@@ -52,6 +52,14 @@ final class AppTests: XCTestCase {
         p.newArea(); p.cancel(); XCTAssertEqual(p.mode, .straight); XCTAssertTrue(p.canStart)
     }
 
+    func testClearingARouteCanBeUndone() {
+        let app = make(), p = app.planner
+        p.setStops([Stop(point: a, name: "A"), Stop(point: b, name: "B")]); p.name = "Trip"
+        p.remove(); XCTAssertFalse(p.hasRoute); XCTAssertTrue(p.line.isEmpty)
+        p.restore?(); XCTAssertEqual(p.stops.map(\.name), ["A", "B"]); XCTAssertEqual(p.name, "Trip"); XCTAssertNil(p.restore)
+        p.clear(); XCTAssertNil(p.restore, "wiping data offers no undo")
+    }
+
     func testDuplicatesAreRefusedAndStopsGoInBetween() {
         let p = make().planner
         p.newRoute(); p.place(a, name: "Start"); p.confirm()

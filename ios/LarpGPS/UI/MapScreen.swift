@@ -53,6 +53,12 @@ struct MapScreen: View {
                 Text("In-app simulation. Other apps keep seeing your real location.").font(.caption).foregroundStyle(look.muted).multilineTextAlignment(.center)
                     .padding(.horizontal, 12).padding(.vertical, 6).glass(14, strong: true)
             }
+            // Once the journey has ended, its route can be removed right here.
+            if app.planner.hasRoute, !sim.travelling {
+                Pill(text: "Clear route", icon: "trash", kind: .danger, wide: false) { app.planner.remove() }
+            } else if !app.planner.hasRoute, let undo = app.planner.restore {
+                Pill(text: "Undo clear route", icon: "arrow.uturn.backward", wide: false, action: undo)
+            }
             HStack(spacing: 8) {
                 GlassButton(icon: "chevron.up", label: "Location details") { details = true }
                 controls(sim, pin)

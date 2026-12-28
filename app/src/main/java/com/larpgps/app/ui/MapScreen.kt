@@ -131,6 +131,13 @@ private fun MapControls(
                 LaunchedEffect(selection?.point) { kotlinx.coroutines.delay(6000); vm.undoOffered = false }
                 Pill("Undo pin", Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp), Icons.Undo) { vm.undoSelection() }
             }
+            // Once the journey has ended, its route can be removed right here.
+            val restore = vm.restoreRoute
+            if (vm.tour == 0) {
+                val place = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)
+                if (vm.hasRoute && !sim.travelling) Pill("Clear route", place, Icons.Trash, Kind.DANGER) { vm.removeRoute() }
+                else if (!vm.hasRoute && restore != null) Pill("Undo clear route", place, Icons.Undo, onClick = restore)
+            }
             Text(shortCredit(settings), Modifier.padding(start = 4.dp, bottom = 6.dp).clip(RoundedCornerShape(6.dp))
                 .background(Elevated.copy(alpha = 0.92f)).clickable(onClickLabel = "Map credits") { credits = true }.padding(horizontal = 6.dp, vertical = 1.dp),
                 style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -174,7 +181,7 @@ private fun MapControls(
 internal fun shortCredit(settings: Settings) = when {
     settings.mapStyle != MapStyle.SATELLITE -> "OpenFreeMap © OpenMapTiles © OpenStreetMap"
     settings.satelliteUrl.isNotBlank() -> attributionFor(settings)
-    else -> "Sentinel-2 cloudless © EOX · CC BY 4.0"
+    else -> "Sentinel-2 cloudless © EOX · CC BY 4.0 · OpenFreeMap © OpenMapTiles © OpenStreetMap"
 }
 
 @Composable

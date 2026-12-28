@@ -40,14 +40,14 @@ For your own release signature, create an untracked `keystore.properties` with `
 
 ## Providers (no keys or configuration needed)
 
-Maps: OpenFreeMap. Satellite: EOX Sentinel-2 cloudless 2016 (about 10 m per pixel), or your own HTTPS XYZ URL in
+Maps: OpenFreeMap. Satellite: EOX Sentinel-2 cloudless 2016 (about 10 m per pixel, with the street map taking over up close), or your own HTTPS XYZ URL in
 Settings. Search: Photon. Road routing: FOSSGIS OSRM. These are free community services without uptime guarantees.
 Updates: the GitHub releases of this repository.
 See `docs/THIRD_PARTY.md` and `docs/PRIVACY.md`.
 
 ## iPhone
 
-A separate native app is in `ios/`. It has not been built or run yet, and it simulates location only inside itself
+A separate native app is in `ios/`. It builds in GitHub Actions, has not run on a real iPhone, and simulates location only inside itself
 because iOS allows nothing more. See `ios/README.md`.
 
 ## Verification status
