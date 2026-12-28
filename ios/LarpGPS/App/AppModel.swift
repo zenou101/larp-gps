@@ -40,6 +40,8 @@ final class AppModel {
     var schedules: [Schedule]
 
     var tab = Tab.map
+    /// Grows when the open tab is tapped again, which leads back to the start of its pages.
+    var reselected = 0
     var libraryTab = LibraryTab.places
     var camera: CameraRequest?
     var follow = true

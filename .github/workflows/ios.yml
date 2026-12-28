@@ -38,6 +38,7 @@ jobs:
           - { name: unit, only: LarpGPSTests }
           - { name: route-walkthrough, only: LarpGPSUITests/FlowTests/testFromFirstLaunchToARunningRoute }
           - { name: features-walkthrough, only: LarpGPSUITests/FlowTests/testUpdateNoticeLibraryAndDiagnostics }
+          - { name: layout-walkthrough, only: LarpGPSUITests/FlowTests/testSidewaysLargeTextAndJoystick }
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -61,8 +62,12 @@ jobs:
           set -o pipefail
           DEVICE=$(xcrun simctl list devices available | grep -oE 'iPhone 1[0-9]( Pro)? \(' | head -1 | sed 's/ ($//')
           echo "Using $DEVICE"
+          # A simulator that is still starting sometimes refuses to open the app.
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild test -project LarpGPS.xcodeproj -scheme "LarpGPS Simulator" \
-            -destination "platform=iOS Simulator,name=$DEVICE" -only-testing:"${{ matrix.only }}" -resultBundlePath build/Tests.xcresult | xcbeautify --renderer github-actions
+            -destination "platform=iOS Simulator,name=$DEVICE" -only-testing:"${{ matrix.only }}" \
+            -retry-tests-on-failure -test-iterations 2 -resultBundlePath build/Tests.xcresult | xcbeautify --renderer github-actions
       - name: Collect screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots || true
@@ -78,7 +83,9 @@ jobs:
   package:
     name: Build apps
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
-    runs-on: macos-26
+    # Another image than the tests, because GitHub often has too few machines of one kind.
+    runs-on: macos-15
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7

@@ -28,6 +28,7 @@ private struct MainView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.look) private var look
     @State private var panel: CGFloat = 0
+    @Environment(\.verticalSizeClass) private var height
 
     private var planner: Planner { app.planner }
     private var planning: Bool { planner.step != nil }
@@ -67,6 +68,7 @@ private struct MainView: View {
             if step == .preview { fit() } else { panel = 0 }
         }
         .onChange(of: panel) { old, new in if old == 0, new > 0 { fit() } }
+        .onChange(of: height) { fit() }
     }
 
     private func page<Content: View>(@ViewBuilder _ content: () -> Content) -> some View { ZStack { Ambient(); content() } }
@@ -84,6 +86,8 @@ private struct MainView: View {
 
     private func map(_ safe: EdgeInsets) -> some View {
         let sim = app.simulator
+        // On its side the phone shows the route panel next to the map instead of below it.
+        let preview = planner.step == .preview, beside = preview && height == .compact
         var line = planner.line, markers = planner.markers, road = planner.roadReady
         var area = planner.mode == .area ? planner.stops.last.map { MapCanvas.Area(center: $0.point, radius: app.settings.areaRadius) } : nil
         if let step = planner.step, step != .preview {
@@ -102,7 +106,8 @@ private struct MainView: View {
             look: look, mapLook: app.settings.mapLook, pin: planning ? nil : app.settings.selection?.point, active: sim.fix?.point,
             markers: markers, draft: planner.draft.map { Marker(label: planner.draftLabel, point: $0.point) }, line: line, road: road, area: area,
             follow: app.follow && !planning && app.tab == .map,
-            top: safe.top + (planner.step == .preview ? 60 : 110), bottom: planner.step == .preview && panel > 0 ? panel + safe.bottom : safe.bottom + 150,
+            top: safe.top + (beside ? 0 : preview ? 60 : height == .compact ? 20 : 110), bottom: beside ? safe.bottom : preview && panel > 0 ? panel + safe.bottom : safe.bottom + (height == .compact ? 90 : 150),
+            leading: beside ? safe.leading + RoutePreview.sideWidth : 0,
             camera: app.camera, tiles: app.settings.tiles,
             onTap: { point in
                 // While planning, taps place the route marker and never move the pin.
@@ -143,7 +148,7 @@ struct NavBar: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Tab.allCases, id: \.self) { t in
-                Button { if t != tab { Haptic.tap(look) }; tab = t } label: {
+                Button { if t != tab { Haptic.tap(look) } else { app.reselected += 1 }; tab = t } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.icon).symbolVariant(t == tab && t != .routes && t != .settings ? .fill : .none).font(.system(size: 19, weight: .medium)).frame(height: 24)
                         if !look.compact { Text(t.label).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7) }

@@ -16,5 +16,6 @@ First version of the native iPhone app, matching the Android design.
 - Movable joystick, zoom buttons, reset to north, extra navigation spacing, your own satellite source.
 - The map reopens where you left it. Short tour, help and diagnostics with a report that leaves out places.
 - Pairing with Larp GPS Bridge on a Windows PC, which moves the location of the whole iPhone. Encrypted and local.
+- Works upright and on its side; controls stay on the screen on small iPhones and with large text. Tapping Settings again leads back to its first page.
 - Eight themes with a custom accent, glow, glass and motion settings.
 - Data stays on the phone. No account, ads, purchases, analytics or tracking.

@@ -5,9 +5,10 @@ private enum SettingsPage: String, Hashable { case appearance = "Appearance", ma
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.look) private var look
+    @State private var path: [SettingsPage] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Page(title: "Settings") {
                 Card {
                     link(.appearance, app.settings.theme.label, "paintpalette")
@@ -34,6 +35,7 @@ struct SettingsScreen: View {
                 SettingsDetail(page: page).background(Ambient()).navigationTitle(page.rawValue).navigationBarTitleDisplayMode(.inline)
             }
         }
+        .onChange(of: app.reselected) { path = [] }
     }
 
     private func link(_ page: SettingsPage, _ subtitle: String?, _ icon: String) -> some View {

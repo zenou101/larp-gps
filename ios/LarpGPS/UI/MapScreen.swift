@@ -7,89 +7,153 @@ struct MapScreen: View {
     @State private var details = false
     @State private var styles = false
     @State private var area = CGSize(width: 360, height: 700)
+    @Environment(\.verticalSizeClass) private var height
+
+    private var joystickShown: Bool { app.settings.joystick && app.simulator.running }
+    // The compass only appears once the map has been rotated.
+    private var turned: Bool { abs(app.heading) > 1 && abs(app.heading - 360) > 1 }
 
     var body: some View {
-        let sim = app.simulator
-        let pin = app.settings.selection
-        VStack(spacing: 8) {
-            HStack {
-                HStack(spacing: 10) {
-                    Wordmark()
-                    HStack(spacing: 6) {
-                        Circle().fill(statusColor).frame(width: 8, height: 8)
-                        Text(statusText).font(.caption.weight(.medium)).foregroundStyle(statusColor)
-                    }
-                }.padding(.horizontal, 12).padding(.vertical, 8).glass(18).accessibilityElement(children: .combine)
-                Spacer()
-                if let end = sim.endsAt {
-                    Text(timerInterval: Date()...max(end, Date()), countsDown: true).font(.caption.weight(.medium)).monospacedDigit().padding(.horizontal, 12).padding(.vertical, 8).glass(18)
-                        .accessibilityLabel("Time until the simulation ends")
-                }
-            }
-            Button { app.search = .pin } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(look.accentLight).accessibilityHidden(true)
-                    Text(pin?.name ?? "Search places or coordinates").foregroundStyle(pin == nil ? look.muted : look.ink).lineLimit(1)
-                    Spacer(minLength: 0)
-                }.padding(.horizontal, 16).frame(minHeight: 48).glass(24)
-            }.buttonStyle(.plain).accessibilityHint("Opens search")
-            if app.updateOffered { UpdateCard() }
-            HStack {
-                Spacer()
-                VStack(spacing: 8) {
-                    GlassButton(icon: "square.3.layers.3d", label: "Map style") { styles = true }
-                    GlassButton(icon: "location", label: "Recentre", tint: sim.running && app.follow ? look.accentLight : nil) { Task { await app.recentre() } }
-                    // The compass only appears once the map has been rotated.
-                    if abs(app.heading) > 1, abs(app.heading - 360) > 1 {
-                        GlassButton(icon: "location.north.line", label: "Reset to north") { app.camera = CameraRequest(kind: .north) }.rotationEffect(.degrees(-app.heading))
-                    }
-                    if app.settings.showZoom {
-                        GlassButton(icon: "plus", label: "Zoom in") { app.camera = CameraRequest(kind: .zoom(0.5)) }
-                        GlassButton(icon: "minus", label: "Zoom out") { app.camera = CameraRequest(kind: .zoom(2)) }
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-            if app.settings.joystick, sim.running {
-                HStack {
-                    if app.settings.joystickOnRight { Spacer() }
-                    MovableJoystick(area: area)
-                    if !app.settings.joystickOnRight { Spacer() }
-                }
-            }
-            if sim.running {
-                Text(app.bridge.driving ? "The whole iPhone uses this location, through Bridge." : app.bridge.pc?.on == true ? "In this app only. Bridge is not connected to this iPhone." : "In-app simulation. Other apps keep seeing your real location.").font(.caption).foregroundStyle(look.muted).multilineTextAlignment(.center)
-                    .padding(.horizontal, 12).padding(.vertical, 6).glass(14, strong: true)
-            }
-            if app.bridge.runsAlone {
-                Pill(text: "Bridge is still simulating. Stop it", icon: "stop.fill", kind: .danger, wide: false) { app.bridge.stopAlone() }
-            }
-            if app.tour > 0 { Tour() }
-            if app.undoOffered, app.canUndo, app.tour == 0 {
-                Pill(text: "Undo pin", icon: "arrow.uturn.backward", wide: false) { app.undoSelection() }
-                    .task(id: pin?.point) {
-                        try? await Task.sleep(for: .seconds(6))
-                        if !Task.isCancelled { app.undoOffered = false }
-                    }
-            }
-            // Once the journey has ended, its route can be removed right here.
-            if app.planner.hasRoute, !sim.travelling {
-                Pill(text: "Clear route", icon: "trash", kind: .danger, wide: false) { app.planner.remove() }
-            } else if !app.planner.hasRoute, let undo = app.planner.restore {
-                Pill(text: "Undo clear route", icon: "arrow.uturn.backward", wide: false, action: undo)
-            }
-            if app.settings.mapLook == .satellite, !app.settings.tiles.isEmpty, !app.settings.satelliteCredit.isEmpty {
-                Text(app.settings.satelliteCredit).font(.caption2).foregroundStyle(look.muted).padding(.horizontal, 8).padding(.vertical, 3).glass(8, strong: true)
-            }
-            HStack(spacing: 8) {
-                GlassButton(icon: "chevron.up", label: "Location details") { details = true }
-                controls(sim, pin)
-            }
+        ZStack(alignment: .bottom) {
+            // Measures the space there is, not the space the controls would like.
+            Color.clear.onGeometryChange(for: CGSize.self) { $0.size } action: { area = $0 }.allowsHitTesting(false)
+            Group { if height == .compact { sideways } else { upright } }
+                .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, (look.compact ? 76 : 88) + (app.settings.extraSpacing ? 18 : 0))
         }
-        .frame(maxWidth: 560).padding(.horizontal, 14).padding(.top, 6).padding(.bottom, (look.compact ? 76 : 88) + (app.settings.extraSpacing ? 18 : 0))
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { area = $0 }
+        // Text may grow, but never so far that Stop leaves the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sheet(isPresented: $details) { DetailsSheet().environment(\.look, look) }
         .sheet(isPresented: $styles) { StyleSheet().environment(\.look, look) }
+    }
+
+    private var upright: some View {
+        let s = app.settings
+        // Side by side when a column above the joystick would not fit, as on a small iPhone.
+        let count = 2.0 + (turned ? 1 : 0) + (s.showZoom ? 2 : 0)
+        let row = joystickShown && count * 54 + s.joystickSize + 380 > area.height
+        return VStack(spacing: 8) {
+            header
+            searchField
+            if app.updateOffered { UpdateCard() }
+            HStack {
+                Spacer(minLength: 0)
+                if row { HStack(spacing: 8) { mapButtons } } else { VStack(spacing: 8) { mapButtons } }
+            }
+            Spacer(minLength: 0)
+            if joystickShown {
+                HStack {
+                    if s.joystickOnRight { Spacer() }
+                    MovableJoystick(area: area)
+                    if !s.joystickOnRight { Spacer() }
+                }
+            }
+            notices
+            if app.tour > 0 { Tour() }
+            bar
+        }.frame(maxWidth: 560)
+    }
+
+    /// With the phone on its side everything moves to the edges, so that nothing falls off the screen.
+    private var sideways: some View {
+        HStack(alignment: .bottom, spacing: 12) {
+            if joystickShown, !app.settings.joystickOnRight { MovableJoystick(area: area) }
+            VStack(spacing: 8) {
+                header
+                searchField
+                Spacer(minLength: 0)
+                notices
+                bar
+            }.frame(maxWidth: 380)
+            Spacer(minLength: 0)
+            if app.tour > 0 { Tour().frame(maxWidth: 300) }
+            else if app.updateOffered { UpdateCard().frame(maxWidth: 300) }
+            else if joystickShown, app.settings.joystickOnRight { MovableJoystick(area: area) }
+            VStack(spacing: 8) { mapButtons }
+        }
+    }
+
+    private var header: some View {
+        let sim = app.simulator
+        return HStack {
+            HStack(spacing: 10) {
+                Wordmark()
+                HStack(spacing: 6) {
+                    Circle().fill(statusColor).frame(width: 8, height: 8)
+                    Text(statusText).font(.caption.weight(.medium)).foregroundStyle(statusColor)
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 8).glass(18).accessibilityElement(children: .combine)
+            Spacer()
+            if let end = sim.endsAt {
+                Text(timerInterval: Date()...max(end, Date()), countsDown: true).font(.caption.weight(.medium)).monospacedDigit().padding(.horizontal, 12).padding(.vertical, 8).glass(18)
+                    .accessibilityLabel("Time until the simulation ends")
+            }
+        }
+    }
+
+    private var searchField: some View {
+        let pin = app.settings.selection
+        return Button { app.search = .pin } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(look.accentLight).accessibilityHidden(true)
+                Text(pin?.name ?? "Search places or coordinates").foregroundStyle(pin == nil ? look.muted : look.ink).lineLimit(1)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 16).frame(minHeight: 48).glass(24)
+        }.buttonStyle(.plain).accessibilityHint("Opens search")
+    }
+
+    @ViewBuilder
+    private var mapButtons: some View {
+        GlassButton(icon: "square.3.layers.3d", label: "Map style") { styles = true }
+        GlassButton(icon: "location", label: "Recentre", tint: app.simulator.running && app.follow ? look.accentLight : nil) { Task { await app.recentre() } }
+        if turned {
+            GlassButton(icon: "location.north.line", label: "Reset to north") { app.camera = CameraRequest(kind: .north) }.rotationEffect(.degrees(-app.heading))
+        }
+        if app.settings.showZoom {
+            GlassButton(icon: "plus", label: "Zoom in") { app.camera = CameraRequest(kind: .zoom(0.5)) }
+            GlassButton(icon: "minus", label: "Zoom out") { app.camera = CameraRequest(kind: .zoom(2)) }
+        }
+    }
+
+    @ViewBuilder
+    private var notices: some View {
+        if app.simulator.running {
+            Text(app.bridge.driving ? "The whole iPhone uses this location, through Bridge." : app.bridge.pc?.on == true ? "In this app only. Bridge is not connected to this iPhone." : "In-app simulation. Other apps keep seeing your real location.").font(.caption).foregroundStyle(look.muted).multilineTextAlignment(.center)
+                .padding(.horizontal, 12).padding(.vertical, 6).glass(14, strong: true)
+        }
+        if app.bridge.runsAlone {
+            Pill(text: "Bridge is still simulating. Stop it", icon: "stop.fill", kind: .danger, wide: false) { app.bridge.stopAlone() }
+        }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { offers }
+            VStack(spacing: 8) { offers }
+        }
+        if app.settings.mapLook == .satellite, !app.settings.tiles.isEmpty, !app.settings.satelliteCredit.isEmpty {
+            Text(app.settings.satelliteCredit).font(.caption2).foregroundStyle(look.muted).padding(.horizontal, 8).padding(.vertical, 3).glass(8, strong: true)
+        }
+    }
+
+    @ViewBuilder
+    private var offers: some View {
+        if app.undoOffered, app.canUndo, app.tour == 0 {
+            Pill(text: "Undo pin", icon: "arrow.uturn.backward", wide: false) { app.undoSelection() }
+                .task(id: app.settings.selection?.point) {
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { app.undoOffered = false }
+                }
+        }
+        // Once the journey has ended, its route can be removed right here.
+        if app.planner.hasRoute, !app.simulator.travelling {
+            Pill(text: "Clear route", icon: "trash", kind: .danger, wide: false) { app.planner.remove() }
+        } else if !app.planner.hasRoute, let undo = app.planner.restore {
+            Pill(text: "Undo clear route", icon: "arrow.uturn.backward", wide: false, action: undo)
+        }
+    }
+
+    private var bar: some View {
+        HStack(spacing: 8) {
+            GlassButton(icon: "chevron.up", label: "Location details") { details = true }
+            controls(app.simulator, app.settings.selection)
+        }
     }
 
     @ViewBuilder
@@ -246,7 +310,8 @@ private struct MovableJoystick: View {
         let s = app.settings
         let room = max(area.width - s.joystickSize - 28, 0)
         let across: ClosedRange<Double> = s.joystickOnRight ? -room...0 : 0...room
-        let up: ClosedRange<Double> = -max(area.height * 0.4, 1)...0
+        // Never so far up that the handle leaves the screen, also with the phone on its side.
+        let up: ClosedRange<Double> = -max(min(area.height * 0.4, area.height - s.joystickSize - 150), 1)...0
         VStack(spacing: 6) {
             HStack(spacing: 0) {
                 Image(systemName: "line.3.horizontal").foregroundStyle(look.muted).frame(width: 50, height: 40).contentShape(Rectangle())

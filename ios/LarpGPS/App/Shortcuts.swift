@@ -3,7 +3,7 @@ import AppIntents
 /// The iPhone counterpart of Android's Quick Settings tile: Siri, the Shortcuts app, the Action button and Home Screen icons.
 struct StartSimulation: AppIntent {
     static let title: LocalizedStringResource = "Start simulation"
-    static let description = IntentDescription("Opens Larp GPS and starts at your last chosen place. Works inside Larp GPS only.")
+    static let description = IntentDescription("Opens Larp GPS and starts at your last chosen place. Other apps follow only while Larp GPS Bridge is connected.")
     static let openAppWhenRun = true
 
     @MainActor

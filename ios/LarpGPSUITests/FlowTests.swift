@@ -137,7 +137,71 @@ final class FlowTests: XCTestCase {
             XCTAssertTrue(app.buttons[sign].waitForExistence(timeout: 60))
             sleep(1)
             shot(app, name)
-            app.navigationBars.buttons.firstMatch.tap()
+            // The open tab leads back, like the arrow at the top.
+            if page == "Updates" { app.buttons["tab-Settings"].tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        }
+    }
+
+    /// Every named control must be whole on the screen and reachable by a finger.
+    @MainActor
+    private func assertReachable(_ app: XCUIApplication, _ names: [String], _ where_: String) {
+        let screen = app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1)
+        for name in names {
+            let button = app.buttons[name]
+            XCTAssertTrue(button.waitForExistence(timeout: 60), "\(name) is missing \(where_)")
+            XCTAssertTrue(screen.contains(button.frame), "\(name) at \(button.frame) is off the screen \(screen) \(where_)")
+            XCTAssertTrue(button.isHittable, "\(name) is covered \(where_)")
+        }
+    }
+
+    /// The phone on its side, very large text, and the joystick pushed by a finger.
+    @MainActor
+    func testSidewaysLargeTextAndJoystick() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let controls = ["Map style", "Recentre", "Zoom in", "Zoom out", "Hide joystick", "Location details", "Stop simulation", "Pause"]
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-uiSample"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Later"].waitForExistence(timeout: 60))
+        app.buttons["Later"].tap()
+        app.buttons["Start simulation"].tap()
+        assertReachable(app, controls, "upright")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        shot(app, "21-sideways-map")
+        assertReachable(app, controls, "sideways")
+        let stick = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Joystick'")).firstMatch
+        XCTAssertTrue(stick.waitForExistence(timeout: 60))
+        stick.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.2, thenDragTo: stick.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 1)
+        app.buttons["Location details"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Joystick ·'")).firstMatch.waitForExistence(timeout: 60), "Pushing the joystick did not move the position")
+        app.terminate()
+
+        // A planned route on its side: the panel stands next to the map.
+        app.launch()
+        app.buttons["tab-Library"].tap()
+        app.buttons["Routes"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Open"].waitForExistence(timeout: 60))
+        app.buttons["Open"].tap()
+        assertReachable(app, ["Start route", "Close preview"], "in the sideways preview")
+        sleep(2)
+        shot(app, "22-sideways-route")
+        app.terminate()
+
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Later"].waitForExistence(timeout: 60))
+        app.buttons["Later"].tap()
+        app.buttons["Start simulation"].tap()
+        sleep(2)
+        shot(app, "23-large-map")
+        assertReachable(app, controls, "with large text")
+        for (tab, name) in [("Routes", "24-large-routes"), ("Library", "25-large-library"), ("Settings", "26-large-settings")] {
+            app.buttons["tab-\(tab)"].tap()
+            sleep(1)
+            shot(app, name)
         }
     }
 }
