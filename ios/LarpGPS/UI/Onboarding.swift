@@ -11,7 +11,7 @@ struct Onboarding: View {
         Info(icon: "iphone", title: "What it does on iPhone", points: [
             "The simulated position lives inside this app. Other apps keep seeing your real location.",
             "iOS has no way for an app to change the location of the whole phone.",
-            "Developers can export a route and play it with Apple's Xcode instead."]),
+            "With an iPhone in Developer Mode, Larp GPS Bridge on a Windows PC can. See Settings, Whole iPhone."]),
         Info(icon: "lock.shield", title: "Your data stays here", points: [
             "Places, routes and history are stored only on this iPhone.",
             "Maps and search come from Apple, road routes from OpenStreetMap's routing service. They see what you look up.",

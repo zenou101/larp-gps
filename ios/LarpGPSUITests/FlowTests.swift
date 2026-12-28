@@ -67,6 +67,9 @@ final class FlowTests: XCTestCase {
         if XCTWaiter().wait(for: [ready], timeout: 60) != .completed { app.buttons["Use a straight line instead"].tap() }
         sleep(2)
         shot(app, "07-preview")
+        // The last travel mode button once slipped underneath the speed slider.
+        let more = app.buttons["More travel modes"], walking = app.buttons["Walking"]
+        if more.exists, more.frame.minY > walking.frame.maxY { XCTAssertLessThanOrEqual(more.frame.maxY, app.sliders.firstMatch.frame.minY) }
         start.tap()
         XCTAssertTrue(app.buttons["Stop here"].waitForExistence(timeout: 60))
         sleep(2)
@@ -122,7 +125,7 @@ final class FlowTests: XCTestCase {
         app.buttons["Save"].tap()
         sleep(1)
 
-        for (page, name, sign) in [("Updates", "18-updates", "Check for updates"), ("Diagnostics", "19-diagnostics", "Save report to a file")] {
+        for (page, name, sign) in [("Updates", "18-updates", "Check for updates"), ("Diagnostics", "19-diagnostics", "Save report to a file"), ("Whole iPhone", "20-bridge", "Pair")] {
             app.buttons["tab-Settings"].tap()
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", page)).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 60))
