@@ -50,6 +50,8 @@ fun SettingsScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp) {
                     "Updates" -> UpdatesPage(vm, settings)
                     "Diagnostics" -> Diagnostics(vm)
                     "About" -> AboutPage(::open)
+                    "Software licences" -> LicencesPage(::open)
+                    in OpenSource.TEXTS -> LicenceText(OpenSource.TEXTS.getValue(title))
                     else -> Article(title)
                 }
             }
@@ -69,7 +71,7 @@ private fun Article(title: String) {
             "Privacy policy" -> Guides.PRIVACY
             "Network providers" -> Guides.NETWORK
             "Map attribution" -> Guides.ATTRIBUTION
-            "Open-source licenses" -> Guides.LICENSES
+            "Third-party acknowledgements" -> Guides.LICENSES
             else -> Guides.DEVELOPER
         },
         Modifier.padding(vertical = 8.dp),
@@ -276,8 +278,8 @@ private fun AboutPage(open: (String) -> Unit) {
         Text("Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})", color = Muted)
         Text("Free. No ads, accounts, purchases or tracking.", color = Muted)
     }
-    Section("") {
-        LinkRow("Open-source licenses") { open("Open-source licenses") }
+    OpenSourceSection(open)
+    Section("More") {
         LinkRow("Map attribution") { open("Map attribution") }
         LinkRow("Developer information") { open("Developer information") }
     }

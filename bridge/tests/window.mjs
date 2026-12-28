@@ -75,6 +75,8 @@ try {
   await shot("6-pair"); await click("[data-do=cancel-code]"); await until(`st.phone.codeLeft === 0`);
   await js(`document.querySelector("#control").click()`); await until(`!st.phone.on`);
   await click("[data-tab=more]"); await shot("7-settings");
+  await until(`document.querySelectorAll("[data-do=web]").length === 7`);
+  await js(`document.querySelector("[data-do=web][data-v=privacy]").scrollIntoView({ block: "center" })`); await shot("7b-open-source");
   for (const t of ["pearl", "emerald"]) { await click(`[data-do=theme][data-v=${t}]`); await click("[data-tab=phone]"); await sleep(1500); await shot("8-" + t); await click("[data-tab=more]"); }
   // Close while simulating: the reset must be sent before the program ends.
   await js(`window.pywebview.api.command("place",{lat:1,lon:2})`); await until(`st.sim === "active" && st.needsReset === false`);

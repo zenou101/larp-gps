@@ -1,9 +1,9 @@
 # Larp GPS for iPhone
 
 Native Swift app (SwiftUI, MapKit, Core Location) with no third-party code. iPhone only, iOS 17 and newer, version 1.3.0.
-It is separate from the Android project in the folder above.
+It is separate from the Android project in the folder above. Licence: [MIT](../LICENSE). All builds step by step: [BUILDING.md](../docs/BUILDING.md).
 
-**Status: in development, no release yet. It compiles and its unit tests pass on GitHub's macOS machines. It has not run on a
+**Status: in development, no release yet. It compiles and all its tests pass on GitHub's macOS machines. It has not run on a
 real iPhone.** See [TEST_REPORT.md](docs/TEST_REPORT.md).
 
 - No Mac or iPhone? Read [TESTING_ON_WINDOWS.md](docs/TESTING_ON_WINDOWS.md).
@@ -33,7 +33,7 @@ Tests from a terminal:
 
 | Artifact | Contents |
 |---|---|
-| `test-results-…` | Results of the unit tests and of two walkthroughs with a screenshot of each screen |
+| `test-results-…` | Results of the unit tests and of three walkthroughs with a screenshot of each screen |
 | `ios-apps` | `LarpGPS-simulator.app.tar.gz`, and `LarpGPS-unsigned.ipa`, which must be signed before an iPhone accepts it |
 | `ios-signed` | A signed IPA. Only by hand, with "signed" ticked, and only when the secrets below exist |
 

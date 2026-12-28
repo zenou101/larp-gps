@@ -18,5 +18,6 @@ First version of the native iPhone app, matching the Android design.
 - Pairing with Larp GPS Bridge on a Windows PC, which moves the location of the whole iPhone. Encrypted and local.
 - Works upright and on its side; controls stay on the screen on small iPhones and with large text. Tapping Settings again leads back to its first page.
 - A hands-on tutorial after the welcome: choose a place, start, stop, then plan a route. It can be skipped, and shown again from Settings › Help.
+- Open source under the MIT License, with an Open source section under Settings › About.
 - Eight themes with a custom accent, glow, glass and motion settings.
 - Data stays on the phone. No account, ads, purchases, analytics or tracking.

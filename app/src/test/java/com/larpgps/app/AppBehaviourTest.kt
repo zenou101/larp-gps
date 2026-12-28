@@ -323,10 +323,26 @@ class ScreenTest {
         listOf("Appearance", "Map", "Simulation", "Joystick", "Diagnostics", "Updates").forEach { visit(it) }
         listOf("Privacy policy", "Network providers").forEach { visit("Privacy and data", it) }
         listOf("Mock location setup", "Battery guide", "Quick Settings tile", "Troubleshooting").forEach { visit("Setup and help", it) }
-        listOf("Open-source licenses", "Map attribution", "Developer information").forEach { visit("About", it) }
+        listOf("Third-party acknowledgements", "Privacy policy", "Map attribution", "Developer information").forEach { visit("About", it) }
+        OpenSource.TEXTS.keys.forEach { visit("About", "Software licences", it) }
         rule.onNodeWithText("Appearance").tap()
         rule.onNodeWithText("Reduced motion").performScrollTo().tap()
         assertTrue(app.settings.value.reducedMotion)
+    }
+
+    @Test fun openSourceLinksLeadToTheProject() {
+        show { SettingsScreen(vm, 80.dp) }
+        rule.onNodeWithText("About").performScrollTo().tap()
+        for ((row, url) in listOf("View source code" to OpenSource.SOURCE, "Report an issue" to OpenSource.BUG, "Suggest a feature" to OpenSource.IDEA, "Contribute on GitHub" to OpenSource.CONTRIBUTE)) {
+            rule.onNodeWithText(row).performScrollTo().tap()
+            assertEquals(url, shadowOf(app).nextStartedActivity.dataString)
+        }
+    }
+
+    @Test fun theAppContainsTheProjectLicence() {
+        fun words(text: String) = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val inside = app.assets.open("licenses/larp-gps.txt").bufferedReader().use { it.readText() }
+        assertEquals(words(java.io.File("../LICENSE").readText()), words(inside))
     }
 
     // Typing inside dialogs cannot be tested here: Compose never goes idle with a text field in a dialog under Robolectric.

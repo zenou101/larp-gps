@@ -28,10 +28,19 @@ from .store import Store, data_folder
 log = logging.getLogger("bridge")
 WEB = Path(__file__).parent / "web"
 THEMES = ("amethyst", "obsidian", "glacier", "emerald", "crimson", "midnight", "pearl")
+SOURCE = "https://github.com/zenou101/larp-gps"
 LINKS = {
-    "source": "https://github.com/zenou101/larp-gps",
+    "source": SOURCE,
+    "licence": SOURCE + "/blob/main/bridge/LICENSE",
+    "thirdparty": SOURCE + "/blob/main/docs/THIRD_PARTY.md",
+    "bug": SOURCE + "/issues/new?template=bug_report.yml",
+    "idea": SOURCE + "/issues/new?template=feature_request.yml",
+    "contribute": SOURCE + "/blob/main/CONTRIBUTING.md",
+    "privacy": SOURCE + "/blob/main/docs/PRIVACY.md",
     "developer": "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device",
 }
+# The download contains these texts, so they open without a connection.
+BUNDLED = {"licence": "LICENSE.txt", "thirdparty": "THIRD_PARTY_LICENSES.txt"}
 DRAWN = 4000
 
 
@@ -218,7 +227,10 @@ class Api:
         return {"ok": True}
 
     def open_link(self, key: str) -> dict:
-        if key in LINKS:
+        beside = Path(sys.executable).parent / BUNDLED.get(key, "-")
+        if getattr(sys, "frozen", False) and beside.is_file():
+            os.startfile(beside)
+        elif key in LINKS:
             webbrowser.open(LINKS[key])
         return {"ok": True}
 
