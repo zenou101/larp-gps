@@ -6,7 +6,7 @@ change.
 ## 1. Build it on GitHub
 
 Push the `ios` folder and `.github/workflows/ios.yml`. On GitHub, open **Actions**, **iOS**, the newest run. When it is
-green, download `ios-apps` and `test-results` at the bottom. `test-results` holds screenshots, so this step alone shows
+green, download `ios-apps` and the `test-results-…` files at the bottom. The two walkthrough ones hold screenshots, so this step alone shows
 the app without any other service. Standard GitHub machines are free for public repositories.
 
 The downloads are zip files. Unpack once; keep `LarpGPS-simulator.app.tar.gz` as it is.

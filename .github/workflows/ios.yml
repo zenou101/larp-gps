@@ -25,28 +25,36 @@ defaults:
 
 jobs:
   test:
-    name: Test in Simulator
+    name: Test (${{ matrix.name }})
     # A branch of this repository is already built by its push.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: macos-26
     timeout-minutes: 40
+    # The parts do not depend on each other, so each gets its own machine.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: unit, only: LarpGPSTests }
+          - { name: route-walkthrough, only: LarpGPSUITests/FlowTests/testFromFirstLaunchToARunningRoute }
+          - { name: features-walkthrough, only: LarpGPSUITests/FlowTests/testUpdateNoticeLibraryAndDiagnostics }
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - name: Run unit and UI tests
+      - name: Run the tests
         run: |
           set -o pipefail
           DEVICE=$(xcrun simctl list devices available | grep -oE 'iPhone 1[0-9]( Pro)? \(' | head -1 | sed 's/ ($//')
           echo "Using $DEVICE"
           xcodebuild test -project LarpGPS.xcodeproj -scheme "LarpGPS Simulator" \
-            -destination "platform=iOS Simulator,name=$DEVICE" -resultBundlePath build/Tests.xcresult | xcbeautify --renderer github-actions
+            -destination "platform=iOS Simulator,name=$DEVICE" -only-testing:"${{ matrix.only }}" -resultBundlePath build/Tests.xcresult | xcbeautify --renderer github-actions
       - name: Collect screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots || true
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: test-results
+          name: test-results-${{ matrix.name }}
           path: |
             ios/build/screenshots
             ios/build/Tests.xcresult

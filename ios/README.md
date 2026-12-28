@@ -32,7 +32,7 @@ Tests from a terminal:
 
 | Artifact | Contents |
 |---|---|
-| `test-results` | Test results and a screenshot of each screen |
+| `test-results-…` | Results of the unit tests and of two walkthroughs with a screenshot of each screen |
 | `ios-apps` | `LarpGPS-simulator.app.tar.gz`, and `LarpGPS-unsigned.ipa`, which must be signed before an iPhone accepts it |
 | `ios-signed` | A signed IPA. Only by hand, with "signed" ticked, and only when the secrets below exist |
 
