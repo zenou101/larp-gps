@@ -6,7 +6,7 @@ final class FlowTests: XCTestCase {
 
     @MainActor
     private func shot(_ app: XCUIApplication, _ name: String) {
-        let picture = XCTAttachment(screenshot: app.screenshot())
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
@@ -197,8 +197,9 @@ final class FlowTests: XCTestCase {
         // A planned route on its side: the panel stands next to the map.
         app.launch()
         app.buttons["tab-Library"].tap()
-        app.buttons["Routes"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Open"].waitForExistence(timeout: 60))
+        // The filter in the Library, not the tab of the same name.
+        app.buttons.matching(NSPredicate(format: "label == 'Routes' AND identifier != 'tab-Routes'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Open"].waitForExistence(timeout: 60), "The saved route is not listed")
         app.buttons["Open"].tap()
         assertReachable(app, ["Start route", "Close preview"], "in the sideways preview")
         sleep(2)
