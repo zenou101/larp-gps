@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released
+
+- A hands-on tutorial starts from the last setup page: choose a place, start, stop, then plan a route. It can be skipped, and shown again from Settings › Setup and help.
+
 ## 1.3.0
 
 Installs over 1.2.0 and older and keeps saved places, routes, history and settings.

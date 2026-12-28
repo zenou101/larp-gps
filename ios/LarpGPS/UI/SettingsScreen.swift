@@ -139,7 +139,7 @@ private struct SettingsDetail: View {
                 Pill(text: "Clear local data", icon: "trash", kind: .danger) { clearing = true }
             case .help:
                 Card {
-                    LinkRow(title: "Take the short tour", subtitle: "Choose, start, stop", icon: "hand.tap") { app.tour = 1; app.tab = .map }
+                    LinkRow(title: "Show the tutorial", subtitle: "Choose, start, stop, routes", icon: "hand.tap") { app.startTour() }
                     LinkRow(title: "Show the welcome pages again", icon: "arrow.counterclockwise") { app.settings.onboarded = false }
                 }
                 para("Start without opening the app first", "Larp GPS adds Start simulation and Stop simulation to the Shortcuts app and Siri. Put them on your Home Screen or on the Action button. They open Larp GPS and use your last chosen place.")

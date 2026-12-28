@@ -18,6 +18,8 @@ struct Onboarding: View {
             "Your real location is asked for only when you tap My location or Recentre. It is not kept as history."]),
     ]
 
+    private func finish() { app.settings.onboarded = true; app.saveNow() }
+
     var body: some View {
         let info = pages[page]
         ZStack {
@@ -46,8 +48,11 @@ struct Onboarding: View {
                 HStack(spacing: 6) {
                     ForEach(pages.indices, id: \.self) { i in Capsule().fill(i == page ? look.accent : look.line).frame(width: i == page ? 22 : 7, height: 7) }
                 }.padding(.bottom, 16).accessibilityElement().accessibilityLabel("Page \(page + 1) of \(pages.count)")
-                Pill(text: page < pages.count - 1 ? "Continue" : "Start using Larp GPS", kind: .primary) {
-                    if page < pages.count - 1 { page += 1 } else { app.settings.onboarded = true; app.saveNow() }
+                if page < pages.count - 1 {
+                    Pill(text: "Continue", kind: .primary) { page += 1 }
+                } else {
+                    Pill(text: "Show me how it works", kind: .primary) { finish(); app.startTour() }
+                    Pill(text: "Skip the tutorial") { finish() }.padding(.top, 8)
                 }
             }.padding(20).frame(maxWidth: 560)
         }.animation(look.animation(), value: page)

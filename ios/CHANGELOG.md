@@ -14,8 +14,9 @@ First version of the native iPhone app, matching the Android design.
 - Folders, icons, notes, sorting, and export and import of saved places in the same file format as Android.
 - Custom travel mode with optional roads, undo for a misplaced pin, custom speed entry, update interval.
 - Movable joystick, zoom buttons, reset to north, extra navigation spacing, your own satellite source.
-- The map reopens where you left it. Short tour, help and diagnostics with a report that leaves out places.
+- The map reopens where you left it. Help and diagnostics with a report that leaves out places.
 - Pairing with Larp GPS Bridge on a Windows PC, which moves the location of the whole iPhone. Encrypted and local.
 - Works upright and on its side; controls stay on the screen on small iPhones and with large text. Tapping Settings again leads back to its first page.
+- A hands-on tutorial after the welcome: choose a place, start, stop, then plan a route. It can be skipped, and shown again from Settings › Help.
 - Eight themes with a custom accent, glow, glass and motion settings.
 - Data stays on the phone. No account, ads, purchases, analytics or tracking.

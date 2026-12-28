@@ -259,7 +259,7 @@ private fun PrivacyPage(vm: MainViewModel, s: Settings, open: (String) -> Unit) 
 private fun HelpPage(vm: MainViewModel, open: (String) -> Unit) {
     Section("") {
         LinkRow("Open the setup guide", "Checks what is done and what is missing") { vm.setupStep = 0 }
-        LinkRow("Take the short tour", "Choose, start, stop") { vm.tour = 1; vm.tab = Tab.MAP }
+        LinkRow("Show the tutorial", "Choose, start, stop, routes") { vm.tour = 1; vm.tab = Tab.MAP }
     }
     Section("Guides") {
         LinkRow("Mock location setup") { open("Mock location setup") }

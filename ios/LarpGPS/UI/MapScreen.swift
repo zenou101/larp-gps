@@ -331,22 +331,33 @@ private struct MovableJoystick: View {
     }
 }
 
-/// Three short hints: choose, start, stop.
+/// The hands-on tutorial: every step waits for the real action, and the last one leads on to routes.
 private struct Tour: View {
     @Environment(AppModel.self) private var app
     @Environment(\.look) private var look
-    private let steps = [("Choose a place", "Tap the map or search. Zoom in to be exact."), ("Start", "Press Start simulation. The bright dot is the simulated position."), ("Stop", "Press Stop to end it. On a route, the first press stops you right where you are.")]
+    private static let steps = [
+        ("Choose a place", "Tap anywhere on the map, or search at the top."),
+        ("Start", "Press Start simulation. The bright dot is your simulated position."),
+        ("Stop", "Press Stop simulation to end it."),
+        ("Now try a route", "That's the basics. In Routes you choose a start and a destination, press Start route, and the dot travels along the roads."),
+    ]
+
     var body: some View {
-        let step = steps[min(app.tour, steps.count) - 1]
+        let last = app.tour >= Self.steps.count
+        let step = Self.steps[min(app.tour, Self.steps.count) - 1]
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(app.tour) of \(steps.count)").font(.caption.weight(.medium)).foregroundStyle(look.accentLight)
-            Text(step.0).font(.headline)
-            Text(step.1).font(.subheadline).foregroundStyle(look.muted)
+            Text("\(app.tour) of \(Self.steps.count)").font(.caption.weight(.medium)).foregroundStyle(look.accentLight)
+            Text(step.0).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(step.1).font(.subheadline).foregroundStyle(look.muted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Pill(text: "Skip") { app.tour = 0 }
-                Pill(text: app.tour < steps.count ? "Next" : "Done", kind: .primary) { app.tour = app.tour < steps.count ? app.tour + 1 : 0 }
+                Pill(text: last ? "Finish" : "Skip tutorial") { app.tour = 0 }
+                if last { Pill(text: "Plan a route", kind: .primary) { app.tour = 0; app.tab = .routes } }
             }.padding(.top, 6)
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).glass(24, strong: true)
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).glass(24, strong: true)
+        .onAppear { app.followTour() }
+        .onChange(of: app.settings.selection) { app.followTour() }
+        .onChange(of: app.simulator.running) { app.followTour() }
     }
 }
 
