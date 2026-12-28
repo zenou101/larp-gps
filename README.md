@@ -1,26 +1,54 @@
-# Larp GPS 1.3.0
+# Larp GPS
 
-Native Android app (Kotlin, Jetpack Compose) that simulates the device location with Android's mock location APIs.
-Free: no root, account, ads, purchases, analytics or usage limits. See `CHANGELOG.md`. Package `com.larpgps.app`, Android 9 (API 28) and newer, targets API 36.
+Simulates your location for testing: fixed places, routes along real roads, areas and a joystick.
+Free, with no account, ads, purchases, analytics, tracking or usage limits.
 
-## Install
+| Part | What it does | Status |
+|---|---|---|
+| **Android app** (`app/`) | Changes the location of the whole phone through Android's mock location setting. No root | [Version 1.3.0 released](https://github.com/zenou101/larp-gps/releases/latest) |
+| **iPhone app** (`ios/`) | Simulates inside the app, or controls the whole iPhone through Bridge | In development. Not tried on a real iPhone |
+| **Larp GPS Bridge** (`bridge/`) | Windows program that changes the location of the whole iPhone with Apple's developer services | In development. Not tried with a real iPhone |
 
-1. Copy `dist/LarpGPS-v1.3.0.apk` to the phone and open it (allow installs from that file manager).
-2. Follow the in-app wizard: enable Developer options, choose Larp GPS as the mock location app, allow precise location.
-3. Pick a place, press **Start simulation**.
+Do not use it while you navigate, drive or rely on your location, for example for emergency calls.
 
-| APK | For |
-|---|---|
-| `dist/LarpGPS-v1.3.0.apk` | Phones (arm64, armv7). Release build, **signed with the local Android debug key**. |
-| `dist/LarpGPS-v1.3.0-debug.apk` | Debug build, all CPU types including emulators. |
+## Install on Android
 
-Both use the same debug key. A build signed with another key cannot update these; you would uninstall first.
+Needs Android 9 or newer.
 
-## Build
+1. Download `LarpGPS-v1.3.0.apk` from the [latest release](https://github.com/zenou101/larp-gps/releases/latest) and open it on
+   the phone. Allow installs from your browser or file manager if Android asks.
+2. Follow the setup in the app: turn on Developer options, choose Larp GPS as the mock location app, allow precise location.
+3. Pick a place and press **Start simulation**, or open **Routes** and press **Choose starting location**.
+
+It installs over older versions and keeps your places, routes, history and settings. The app tells you about new releases and never
+installs anything by itself. The APK is signed with an Android debug key; a build signed with another key cannot update it.
+
+## Features
+
+- Guided routes: start, destination, stops, draggable markers, and a line along real roads
+- Driving, cycling, walking, running, highway, straight line, flight, custom speed, and random movement inside an area
+- Pause, resume, stop on the spot, session timer, schedules and a joystick
+- Search, coordinates, saved places and routes, folders, history, GPX import and export
+- Eight themes, including one with your own colour
+
+On Android the joystick can also float over other apps, and there is a Quick Settings tile. What iPhones do not allow is listed in
+[ios/README.md](ios/README.md).
+
+## iPhone and Bridge
+
+There is no iPhone or Bridge release yet. The iPhone app is built and tested in a simulator by GitHub Actions; see
+[ios/README.md](ios/README.md), and [Testing from Windows](ios/docs/TESTING_ON_WINDOWS.md) if you have no Mac.
+
+Bridge is a separate program with its own licence, GPL-3.0-or-later. See [bridge/README.md](bridge/README.md), the
+[research behind it](bridge/docs/RESEARCH.md) and the [real iPhone test steps](bridge/docs/REAL_DEVICE_TEST.md).
+
+## Build the Android app
 
 Needs JDK 17+ (built with 21) and Android SDK platform 37.2 with build tools 37.0.0.
 
     ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+
+The debug build runs on every CPU type, including emulators. The release build is for phones (arm64, armv7).
 
 On Windows, keep the project on a short path or add `-PlarpBuildRoot=C:/larp-build`.
 
@@ -37,27 +65,28 @@ For your own release signature, create an untracked `keystore.properties` with `
       ui/     Compose screens, design system, map
     app/src/test/         unit and Robolectric behaviour tests
     app/src/androidTest/  instrumented tests
+    ios/                  the iPhone app (Swift, SwiftUI) and its documents
+    bridge/               the Windows program (Python) and its documents
+    docs/                 privacy, third-party notices, tests, releasing
 
-## Providers (no keys or configuration needed)
+## Online services (no keys or configuration needed)
 
-Maps: OpenFreeMap. Satellite: EOX Sentinel-2 cloudless 2016 (about 10 m per pixel, with the street map taking over up close), or your own HTTPS XYZ URL in
-Settings. Search: Photon. Road routing: FOSSGIS OSRM. These are free community services without uptime guarantees.
-Updates: the GitHub releases of this repository.
-See `docs/THIRD_PARTY.md` and `docs/PRIVACY.md`.
+On Android: OpenFreeMap for maps, EOX Sentinel-2 cloudless 2016 for satellite photos (about 10 m per pixel, with the street map taking
+over up close) or your own HTTPS XYZ URL, and Photon for search. The iPhone app uses Apple Maps for these. Both use FOSSGIS OSRM for road
+routes and this repository's releases for update notices. The free services give no uptime guarantee.
 
-## iPhone
+See [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) and [docs/PRIVACY.md](docs/PRIVACY.md).
 
-A separate native app is in `ios/`. It builds in GitHub Actions and has not run on a real iPhone. By itself it simulates location only
-inside the app, because iOS allows nothing more. See `ios/README.md`.
+## Tests
 
-`bridge/` contains Larp GPS Bridge, a Windows program that moves the location of the whole iPhone through Apple's developer services.
-It is a separate program under the GPL and is not part of either app. See `bridge/README.md`.
+- Android: 121 automated tests pass. The owner tried 1.3.0 on a Galaxy A55 and reports that it works; the
+  [step-by-step list](docs/A55_TEST_CHECKLIST.md) has no recorded results. [Report](docs/TEST_REPORT.md)
+- iPhone: 31 unit tests pass, including pairing with Bridge. [Report](ios/docs/TEST_REPORT.md)
+- Bridge: 36 automated tests and a test of its real window pass, all with a pretend iPhone. [Report](bridge/docs/TEST_REPORT.md)
 
-## Verification status
+Changes: [Android](CHANGELOG.md), [iPhone](ios/CHANGELOG.md).
 
-See `docs/TEST_REPORT.md`. Version 1.3.0 has not been run on a phone yet. To do that, use `docs/A55_TEST_CHECKLIST.md`.
-
-## Known limitations
+## Known limitations on Android
 
 - Android marks locations as mock. Some apps detect and reject them; the app does not try to hide this.
 - No real-time background blur; panels use translucent surfaces.

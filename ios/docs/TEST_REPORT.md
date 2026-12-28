@@ -4,10 +4,11 @@ Built and tested on GitHub's macOS machines (Xcode 26.6, iPhone simulator). **No
 
 | Check | Result |
 |---|---|
-| Simulator app and unsigned iPhone app | Compile |
+| Simulator app | Compiles |
+| Unsigned iPhone app | Compiled before Bridge was added. The repeat is waiting for a machine |
 | Unit tests | 31 run, 31 passed |
-| Interface test, first launch to a finished route | Passed |
-| Interface test, update notice, joystick, schedules, folders, updates, diagnostics | Passed |
+| Interface test, first launch to a finished route | Passed before Bridge was added. The repeat is waiting for a machine |
+| Interface test, update notice, joystick, schedules, folders, updates, diagnostics | Passed before Bridge was added. The repeat is waiting for a machine |
 | Pairing with a running Larp GPS Bridge, which had a pretend iPhone | Passed |
 | Text contrast of all eight themes, calculated | Text at least 15:1, secondary text at least 6:1 |
 

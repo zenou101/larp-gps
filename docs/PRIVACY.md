@@ -30,7 +30,7 @@ The iPhone app follows the same rules: no accounts, analytics, advertising, trac
 
 • Larp GPS Bridge, only if you pair your PC: it receives the places and routes you simulate, directly over your local network, encrypted. The pairing key stays in the iPhone's Keychain.
 
-Location permission is asked for only when you tap My location or Recentre. The app has no update check.
+Location permission is asked for only when you tap My location or Recentre.
 
 ## Larp GPS Bridge (Windows)
 

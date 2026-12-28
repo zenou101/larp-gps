@@ -3,7 +3,8 @@
 Native Swift app (SwiftUI, MapKit, Core Location) with no third-party code. iPhone only, iOS 17 and newer, version 1.3.0.
 It is separate from the Android project in the folder above.
 
-**Status: it compiles and its unit tests pass on GitHub's macOS machines. It has not run on a real iPhone.** See [TEST_REPORT.md](docs/TEST_REPORT.md).
+**Status: in development, no release yet. It compiles and its unit tests pass on GitHub's macOS machines. It has not run on a
+real iPhone.** See [TEST_REPORT.md](docs/TEST_REPORT.md).
 
 - No Mac or iPhone? Read [TESTING_ON_WINDOWS.md](docs/TESTING_ON_WINDOWS.md).
 - What iPhones allow: [LOCATION_SIMULATION.md](docs/LOCATION_SIMULATION.md).
@@ -28,7 +29,7 @@ Tests from a terminal:
 
 ## Automated builds
 
-`.github/workflows/ios.yml` runs when files in `ios/` are pushed, or by hand from the Actions tab. It should produce:
+`.github/workflows/ios.yml` runs when files in `ios/` or Bridge's program code are pushed, or by hand from the Actions tab. It should produce:
 
 | Artifact | Contents |
 |---|---|
@@ -56,9 +57,9 @@ iPhone update only if a file ending in `.ipa` is attached, so an Android-only re
 ## Layout
 
     LarpGPS/Core    geography, movement, GPX
-    LarpGPS/Sim     the in-app simulation
+    LarpGPS/Sim     the in-app simulation and the link to Bridge
     LarpGPS/Data    themes, settings, saved data (JSON files)
-    LarpGPS/Net     road routes, search, one-time location
+    LarpGPS/Net     road routes, search, one-time location, encrypted connection to Bridge
     LarpGPS/App     app state and the guided route flow
     LarpGPS/UI      screens and the map
     LarpGPSTests, LarpGPSUITests, Config
@@ -68,7 +69,7 @@ Folders are synchronised with Xcode: a new file in one of them joins the project
 ## Known limitations
 
 - By itself, the app simulates only inside itself. For the whole iPhone it needs [Larp GPS Bridge](../bridge/README.md) on a Windows PC.
-- A journey pauses when you leave the app or lock the phone, and carries on from the same spot.
+- Without Bridge, a journey pauses when you leave the app or lock the phone, and carries on from the same spot.
 - iOS does not allow these Android features: changing the location of the whole phone without a computer, a joystick over other apps, a
   schedule that starts without a tap (you get a notification instead), and a Quick Settings tile (Shortcuts and Siri
   actions take its place). Apple manages the map cache, so there is no button to clear it.

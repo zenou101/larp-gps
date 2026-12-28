@@ -1,11 +1,11 @@
 # Testing the iPhone app from Windows
 
-Nothing here has been carried out yet. Prices and limits were read on the providers' own pages in December 2026 and can
+Step 1 works and is how the app is tested now. Steps 2 and 3 have not been carried out. Prices and limits were read on the providers' own pages in December 2026 and can
 change.
 
 ## 1. Build it on GitHub
 
-Push the `ios` folder and `.github/workflows/ios.yml`. On GitHub, open **Actions**, **iOS**, the newest run. When it is
+On GitHub, open **Actions**, **iOS**, the newest run. When it is
 green, download `ios-apps` and the `test-results-…` files at the bottom. The two walkthrough ones hold screenshots, so this step alone shows
 the app without any other service. Standard GitHub machines are free for public repositories.
 
