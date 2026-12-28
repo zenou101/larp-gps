@@ -133,11 +133,12 @@ private fun MapControls(
             }
             Text(shortCredit(settings), Modifier.padding(start = 4.dp, bottom = 6.dp).clip(RoundedCornerShape(6.dp))
                 .background(Elevated.copy(alpha = 0.92f)).clickable(onClickLabel = "Map credits") { credits = true }.padding(horizontal = 6.dp, vertical = 1.dp),
-                style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlassButton(Icons.Up, "Location details", size = 48.dp) { details = true }
                 if (!sim.running) {
-                    Pill("Start simulation", Modifier.weight(1f), Icons.Play, Kind.PRIMARY, enabled = selection != null) { onStart(false) }
+                    if (selection == null) Pill("Choose a location", Modifier.weight(1f), Icons.Search, Kind.PRIMARY) { vm.searchTarget = SearchTarget.SELECT }
+                    else Pill("Start simulation", Modifier.weight(1f), Icons.Play, Kind.PRIMARY) { onStart(false) }
                 } else {
                     val changed = selection != null && sim.destination != selection.point &&
                         (sim.mode == Mode.TELEPORT || sim.mode == Mode.MOVE || sim.mode == Mode.JOYSTICK)
@@ -170,7 +171,7 @@ private fun MapControls(
     }
 }
 
-private fun shortCredit(settings: Settings) = when {
+internal fun shortCredit(settings: Settings) = when {
     settings.mapStyle != MapStyle.SATELLITE -> "OpenFreeMap © OpenMapTiles © OpenStreetMap"
     settings.satelliteUrl.isNotBlank() -> attributionFor(settings)
     else -> "Sentinel-2 cloudless © EOX · CC BY 4.0"
@@ -188,7 +189,7 @@ private fun TimerBadge(endsAt: Long, modifier: Modifier) {
 fun TimerChips(minutes: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     val presets = listOf(0, 5, 15, 30, 60, 120)
     var custom by remember { mutableStateOf(false) }
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         presets.forEach { m -> Chip(if (m == 0) "Off" else if (m < 60) "$m min" else "${m / 60} h", m == minutes) { onSelect(m) } }
         Chip(if (minutes !in presets) "$minutes min" else "Custom", minutes !in presets) { custom = true }
     }
@@ -242,12 +243,16 @@ fun DetailsContent(
                 color = Muted, style = MaterialTheme.typography.bodySmall)
             if (point != null) Text(point.pretty(), color = AccentLight, style = MaterialTheme.typography.bodyMedium.merge(Numeric))
         }
-        if (point != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassButton(Icons.Copy, "Copy coordinates") { Device.copy(context, point.pretty()); vm.toast = "Coordinates copied"; onDismiss() }
-            GlassButton(Icons.Share, "Share coordinates") { Device.share(context, selection.name, point) }
-            GlassButton(Icons.Bookmark, "Save location", onClick = onSave)
-            GlassButton(Icons.Route, "Add to route") { vm.addStop(point, selection.name); vm.toast = "Added as route point ${vm.stops.size}"; onDismiss() }
-            if (vm.canUndo) GlassButton(Icons.Undo, "Undo selection") { vm.undoSelection() }
+        if (point != null) Row(Modifier.fillMaxWidth()) {
+            val extend = vm.hasRoute && !vm.isTrack && vm.travelMode != TravelMode.AREA
+            IconAction(Icons.Copy, "Copy", Modifier.weight(1f), description = "Copy coordinates") { Device.copy(context, point.pretty()); vm.toast = "Coordinates copied"; onDismiss() }
+            IconAction(Icons.Share, "Share", Modifier.weight(1f), description = "Share coordinates") { Device.share(context, selection.name, point) }
+            IconAction(Icons.Bookmark, "Save", Modifier.weight(1f), description = "Save location", onClick = onSave)
+            IconAction(Icons.Route, "Route", Modifier.weight(1f), description = if (extend) "Extend the route to here" else "Plan a route to here") {
+                onDismiss()
+                if (extend) { vm.addStop(point, selection.name); vm.viewRoute() } else vm.newRoute(Stop(point, selection.name))
+            }
+            if (vm.canUndo) IconAction(Icons.Undo, "Undo", Modifier.weight(1f), description = "Undo selection") { vm.undoSelection() }
         }
         if (sim.running) {
             Text("${sim.mode.label} · ${sim.name}", style = MaterialTheme.typography.titleSmall)
@@ -320,11 +325,11 @@ fun SpeedControl(vm: MainViewModel, settings: Settings) {
     Slider(speedToSlider(settings.speedMps), { vm.setSpeed(sliderToSpeed(it)) },
         colors = SliderDefaults.colors(thumbColor = AccentLight, activeTrackColor = Accent, inactiveTrackColor = Line))
     var text by remember(unit) { mutableStateOf("") }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Field(text, { new ->
             text = new.filter { it.isDigit() || it == '.' || it == ',' }.take(7)
             text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { vm.setSpeed(unit.toMps(it)) }
-        }, "Custom speed", Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+        }, "Custom speed", Modifier.weight(1f).widthIn(min = 130.dp), keyboard = KeyboardType.Decimal)
         SpeedUnit.entries.forEach { u -> Chip(u.label, u == unit) { vm.update { it.copy(unit = u) } } }
     }
 }

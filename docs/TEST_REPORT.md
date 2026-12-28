@@ -1,18 +1,24 @@
-# Test report, 1.2.0 (2026-12-27)
+# Test report, 1.3.0 (2026-12-28)
 
-The checks below ran on a PC, not on a phone or emulator. Separately, the owner reports that a build of this version
-runs smoothly on a Galaxy A55. That was informal use, before "Stop here" was added, with no results recorded per feature.
+The checks below ran on a PC. Version 1.3.0 has not been run on a phone or emulator. The owner reported that a 1.2.0
+build ran smoothly on a Galaxy A55; that says nothing yet about the new route planning.
 
 | Check | Result |
 |---|---|
-| JVM and Robolectric tests | 111 run, 111 passed, 0 skipped (1.1.0 baseline: 67) |
+| JVM and Robolectric tests | 118 run, 118 passed, 0 skipped (1.2.0: 111) |
 | Android lint | 0 errors, 18 warnings |
 | Release, debug and instrumented-test builds | Compile |
-| Known vulnerabilities (OSV.dev, 151 runtime packages) | None listed |
-| APK signature | Valid, same certificate as 1.1.0; version code 2 to 3 |
-| Permissions compared with 1.1.0 | Unchanged |
-| Live requests from the PC through the app's HTTPS client | GitHub 200 and 304, routing 200 |
-| Live search from the PC with the app's client name, using curl | 200 |
+| APK signature | Valid, same certificate as 1.2.0; version code 3 to 4 |
+| Permissions compared with 1.2.0 | Unchanged |
+| Dependencies compared with 1.2.0 | Unchanged |
+
+## New automated tests
+- The whole guided flow from the first button to a running route, with no simulation or pin change before Start.
+- Back, cancel, restoring the previous route, duplicate points, adding, moving and removing stops, areas.
+- Search and coordinates fill the route marker, not the map pin.
+- The Routes screen shows no zeros, dead buttons or empty panels before a route exists.
+
+Screens were rendered to images in three themes, at normal and 1.5x text, and reviewed.
 
 ## Covered by automated tests (simulated Android 9 and 16; screens on 16 only)
 
@@ -27,7 +33,8 @@ runs smoothly on a Galaxy A55. That was informal use, before "Stop here" was add
 
 ## No recorded result
 
-- Installing over 1.1.0 on a phone, rotation, screen lock, restart, long background sessions, Samsung battery limits.
+- Dragging markers, the drawn route line and camera framing: the map engine cannot run in these tests.
+- Installing over 1.2.0 on a phone, rotation, screen lock, restart, long background sessions, Samsung battery limits.
 - Real mock providers and Google Play services, map drawing, floating joystick window, Quick Settings tile.
 - Frame rate, memory, start-up time and battery use. The performance changes are not measured.
 - Typing inside dialogs (Robolectric cannot do it).

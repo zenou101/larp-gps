@@ -19,6 +19,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.larpgps.app.core.Geo
 import com.larpgps.app.core.GeoPoint
+import com.larpgps.app.core.RoutePath
 import com.larpgps.app.data.Palette
 import com.larpgps.app.data.ThemeId
 import com.larpgps.app.data.Themes
@@ -109,7 +110,12 @@ class MapController(private val context: Context) {
     private var active: GeoPoint? = null
     private var device: GeoPoint? = null
     private var routeLine: List<GeoPoint> = emptyList()
-    private var waypoints: List<GeoPoint> = emptyList()
+    private var markers: List<Pair<String, GeoPoint>> = emptyList()
+    private var draft: Pair<String, GeoPoint>? = null
+    private val pins = mutableSetOf<String>()
+    private var growing: ValueAnimator? = null
+    /** The user dragged the marker being placed. */
+    var onDraftMoved: (GeoPoint) -> Unit = {}
     private var routeIsRoad = false
     private var glide: ValueAnimator? = null
     private var pulse: ValueAnimator? = null
@@ -126,6 +132,7 @@ class MapController(private val context: Context) {
             onError("The map could not be loaded. Check your connection.")
         }
         view.addOnDidFinishLoadingStyleListener { context.larp.mapStatus = "Working"; onError(null) }
+        enableDragging(view)
         view.getMapAsync { m ->
             map = m
             m.uiSettings.isCompassEnabled = false
@@ -170,27 +177,29 @@ class MapController(private val context: Context) {
     fun reload(settings: Settings) { styleKey = ""; setStyle(settings) }
 
     private fun install(s: Style) {
-        listOf("area", "route", "waypoints", "selected", "active", "device").forEach { s.addSource(GeoJsonSource(it)) }
+        listOf("area", "route", "markers", "selected", "active", "device", "draft").forEach { s.addSource(GeoJsonSource(it)) }
         s.addImage("pin", pinBitmap())
+        pins.clear()
         val accent = Themes.hex(palette.accent)
         val bright = Themes.hex(palette.accentLight)
-        val base = Themes.hex(palette.bg)
         s.addLayer(FillLayer("area", "area").withProperties(fillColor(accent), fillOpacity(0.14f), fillOutlineColor(bright)))
         s.addLayer(LineLayer("route-glow", "route").withProperties(lineColor(accent), lineWidth(10f), lineOpacity(0.25f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
         s.addLayer(LineLayer("route-road", "route").withProperties(lineColor(bright), lineWidth(4f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
             .withFilter(Expression.eq(Expression.get("road"), Expression.literal(true))))
         s.addLayer(LineLayer("route-straight", "route").withProperties(lineColor(bright), lineWidth(3f), lineDasharray(arrayOf(1.5f, 1.5f)))
             .withFilter(Expression.eq(Expression.get("road"), Expression.literal(false))))
-        s.addLayer(CircleLayer("waypoints", "waypoints").withProperties(circleRadius(6f), circleColor(base), circleStrokeColor(bright), circleStrokeWidth(3f)))
         s.addLayer(CircleLayer("device", "device").withProperties(circleRadius(7f), circleColor("#38BDF8"), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)))
         s.addLayer(SymbolLayer("selected", "selected").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true)))
+        s.addLayer(SymbolLayer("markers", "markers").withProperties(iconImage(Expression.get("pin")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true)))
         s.addLayer(CircleLayer("active-pulse", "active").withProperties(circleRadius(18f), circleColor(accent), circleOpacity(0.25f)))
         s.addLayer(CircleLayer("active", "active").withProperties(circleRadius(8f), circleColor(accent), circleStrokeColor(Themes.hex(palette.ink)), circleStrokeWidth(3f)))
+        s.addLayer(SymbolLayer("draft", "draft").withProperties(iconImage(Expression.get("pin")), iconSize(1.25f), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true)))
         pushAll()
         updatePulse()
     }
 
-    private fun pinBitmap(): Bitmap {
+    /** A plain pin, or a filled one carrying a letter or number for route points. */
+    private fun pinBitmap(label: String? = null): Bitmap {
         val d = context.resources.displayMetrics.density
         val w = (30 * d).toInt()
         val h = (40 * d).toInt()
@@ -204,12 +213,20 @@ class MapController(private val context: Context) {
             cubicTo(w / 2f + r, h * 0.55f, w * 0.8f, h * 0.66f, w / 2f, h - d)
             close()
         }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.surface }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (label == null) palette.surface else palette.accent }
         c.drawPath(path, paint)
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.5f * d; paint.color = palette.accentLight
         c.drawPath(path, paint)
-        paint.style = Paint.Style.FILL; paint.color = palette.accent
-        c.drawCircle(w / 2f, w / 2f, 5 * d, paint)
+        paint.style = Paint.Style.FILL
+        if (label.isNullOrEmpty()) {
+            paint.color = if (label == null) palette.accent else palette.onAccent
+            c.drawCircle(w / 2f, w / 2f, 5 * d, paint)
+        } else {
+            paint.color = palette.onAccent; paint.textAlign = Paint.Align.CENTER
+            paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            paint.textSize = (if (label.length > 1) 12 else 15) * d
+            c.drawText(label, w / 2f, w / 2f - (paint.ascent() + paint.descent()) / 2, paint)
+        }
         return bitmap
     }
 
@@ -224,14 +241,32 @@ class MapController(private val context: Context) {
         setPoint("active", active)
         setPoint("device", device)
         pushRoute()
+        pushMarkers()
         pushArea()
     }
 
-    private fun pushRoute() {
-        val line = if (routeLine.size < 2) emptyList() else listOf(
-            Feature.fromGeometry(LineString.fromLngLats(unwrap(routeLine))).apply { addBooleanProperty("road", routeIsRoad) })
+    private fun marker(marker: Pair<String, GeoPoint>): Feature {
+        val id = "pin-${marker.first}"
+        if (pins.add(id)) style?.addImage(id, pinBitmap(marker.first))
+        return Feature.fromGeometry(marker.second.geo()).apply { addStringProperty("pin", id) }
+    }
+
+    private fun pushMarkers() {
+        if (style == null) return
+        source("markers")?.setGeoJson(FeatureCollection.fromFeatures(markers.map(::marker)))
+        source("draft")?.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(draft).map(::marker)))
+    }
+
+    /** Lettered route points. */
+    fun showMarkers(value: List<Pair<String, GeoPoint>>) { markers = value; pushMarkers() }
+
+    /** The movable marker for the point being chosen. */
+    fun showDraft(label: String, point: GeoPoint?) { draft = point?.let { label to it }; pushMarkers() }
+
+    private fun pushRoute(shape: List<GeoPoint> = routeLine) {
+        val line = if (shape.size < 2) emptyList() else listOf(
+            Feature.fromGeometry(LineString.fromLngLats(unwrap(shape))).apply { addBooleanProperty("road", routeIsRoad) })
         source("route")?.setGeoJson(FeatureCollection.fromFeatures(line))
-        source("waypoints")?.setGeoJson(points(waypoints))
     }
 
     /** Keeps longitudes continuous so lines crossing the date line do not wrap round the world. */
@@ -259,8 +294,55 @@ class MapController(private val context: Context) {
     fun showSelected(point: GeoPoint?) { selected = point; setPoint("selected", point) }
     fun showDevice(point: GeoPoint?) { device = point; setPoint("device", point) }
 
-    fun showRoute(line: List<GeoPoint>, stops: List<GeoPoint>, road: Boolean) {
-        routeLine = line; waypoints = stops; routeIsRoad = road; pushRoute()
+    /** With [animate], the line grows from the start to the destination once. */
+    fun showRoute(line: List<GeoPoint>, road: Boolean, animate: Boolean = false) {
+        if (line == routeLine && road == routeIsRoad) return
+        growing?.cancel(); growing = null
+        routeLine = line; routeIsRoad = road
+        if (!animate || !drawing || line.size < 2) return pushRoute()
+        val path = RoutePath(Geo.fitTo(line, 1000))
+        growing = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 900
+            var drawnAt = -40L
+            addUpdateListener {
+                if (it.animatedFraction >= 1f) return@addUpdateListener pushRoute()
+                if (it.currentPlayTime - drawnAt < 32) return@addUpdateListener
+                drawnAt = it.currentPlayTime
+                pushRoute(path.upTo(path.length * (it.animatedValue as Float)))
+            }
+            start()
+        }
+    }
+
+    /** Lets the marker being placed be dragged. Touches anywhere else still move the map. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun enableDragging(view: MapView) {
+        val density = context.resources.displayMetrics.density
+        var grab: android.graphics.PointF? = null
+        view.setOnTouchListener { _, e ->
+            val m = map
+            val marker = draft
+            if (m == null || marker == null) { grab = null; return@setOnTouchListener false }
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    val tip = m.projection.toScreenLocation(marker.second.latLng())
+                    // The pin's body sits above its tip.
+                    val hit = kotlin.math.abs(e.x - tip.x) < 28 * density && e.y - tip.y in -58 * density..14 * density
+                    grab = if (hit) android.graphics.PointF(e.x - tip.x, e.y - tip.y) else null
+                    hit
+                }
+                android.view.MotionEvent.ACTION_MOVE, android.view.MotionEvent.ACTION_UP -> {
+                    val from = grab ?: return@setOnTouchListener false
+                    val at = m.projection.fromScreenLocation(android.graphics.PointF(e.x - from.x, e.y - from.y))
+                    val point = GeoPoint(at.latitude, Geo.normalizeLon(at.longitude))
+                    showDraft(marker.first, point)
+                    if (e.actionMasked == android.view.MotionEvent.ACTION_UP) { grab = null; onDraftMoved(point) }
+                    true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> { val held = grab != null; grab = null; held }
+                else -> grab != null
+            }
+        }
     }
 
     /** Glides the simulated marker between fixes so it stays in step with the engine. */
@@ -292,7 +374,7 @@ class MapController(private val context: Context) {
     fun setPulse(allowed: Boolean) { pulseAllowed = allowed; updatePulse() }
     fun setVisible(value: Boolean) { visible = value; settle() }
     fun setForeground(value: Boolean) { foreground = value; settle() }
-    private fun settle() { if (!drawing) glide?.end(); updatePulse() }
+    private fun settle() { if (!drawing) { glide?.end(); growing?.end() }; updatePulse() }
 
     private fun updatePulse() {
         val wanted = pulseAllowed && drawing && active != null && style != null
@@ -320,16 +402,22 @@ class MapController(private val context: Context) {
         if (animate) m.animateCamera(update, 900) else m.moveCamera(update)
     }
 
-    fun fit(points: List<GeoPoint>) {
-        if (points.distinct().size < 2) { points.firstOrNull()?.let { flyTo(it) }; return }
-        val bounds = LatLngBounds.Builder().includes(points.map { it.latLng() }).build()
+    /** Shows all of [points] between the bars at the top and a panel [bottomPx] high. */
+    fun fit(points: List<GeoPoint>, bottomPx: Int? = null, animate: Boolean = true) {
+        if (points.distinct().size < 2) { points.firstOrNull()?.let { flyTo(it, animate = animate) }; return }
+        val m = map ?: return
+        // Unwrapped, so a route over the date line is not framed as a trip round the world.
+        val bounds = LatLngBounds.Builder().includes(unwrap(points).map { LatLng(it.latitude().coerceIn(-85.0, 85.0), it.longitude()) }).build()
         val d = context.resources.displayMetrics.density
-        map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, (40 * d).toInt(), (150 * d).toInt(), (40 * d).toInt(), (220 * d).toInt()), 800)
+        val height = context.resources.displayMetrics.heightPixels
+        val bottom = (bottomPx?.plus((24 * d).toInt()) ?: (220 * d).toInt()).coerceAtMost((height * 0.7f).toInt())
+        val update = CameraUpdateFactory.newLatLngBounds(bounds, (44 * d).toInt(), (120 * d).toInt(), (44 * d).toInt(), bottom)
+        if (animate) m.animateCamera(update, 800) else m.moveCamera(update)
     }
 
     fun zoom(delta: Double) { map?.animateCamera(CameraUpdateFactory.zoomBy(delta), 250) }
     fun resetNorth() { map?.animateCamera(CameraUpdateFactory.bearingTo(0.0), 400) }
-    fun release() { glide?.cancel(); pulse?.cancel(); pulse = null; map = null; style = null; styleKey = ""; ready.value = false }
+    fun release() { glide?.cancel(); growing?.cancel(); pulse?.cancel(); pulse = null; map = null; style = null; styleKey = ""; ready.value = false }
 }
 
 @Composable

@@ -328,8 +328,7 @@ class ScreenTest {
         show { RoutesScreen(vm, 80.dp) {} }
         rule.runOnIdle { vm.chooseMode(com.larpgps.app.core.TravelMode.STRAIGHT); vm.addStop(GeoPoint(0.0, 0.0), "First"); vm.addStop(GeoPoint(0.0, 0.01), "Second") }
         await("1.11 km")
-        rule.onNodeWithText("Reverse").performScrollTo()
-        rule.onNodeWithText("Reverse").tap()
+        rule.onNodeWithContentDescription("Swap start and destination").tap()
         assertEquals("Second", vm.stops.first().name)
         rule.runOnIdle { vm.saveRoute() }
         rule.waitUntil(5000) { shadowOf(Looper.getMainLooper()).idle(); kotlinx.coroutines.runBlocking { app.dao.routes().first().size == 1 } }
@@ -452,13 +451,137 @@ class ScreenTest {
         await("Keep history")
     }
 
-    @Test fun routeModesKeepAdvancedControlsInRoutes() {
+    @Test fun routesScreenShowsOnlyWhatIsNeeded() {
         show { RoutesScreen(vm, 80.dp) {} }
+        // Before a route exists: one clear way in, and no zeros, dead buttons or empty panels.
+        rule.onNodeWithText("Choose starting location").assertExists()
+        listOf("Distance", "0 m", "0s", "Start route", "Speed", "Schedules", "Use map pin", "Route options", "Flight").forEach {
+            rule.onAllNodesWithText(it, substring = true).assertCountEquals(0)
+        }
+        rule.runOnIdle { vm.chooseMode(com.larpgps.app.core.TravelMode.STRAIGHT); vm.addStop(GeoPoint(0.0, 0.0), "First"); vm.addStop(GeoPoint(0.0, 0.01), "Second") }
+        await("Start route")
+        // Advanced controls stay folded away until asked for.
+        rule.onAllNodesWithText("At the destination").assertCountEquals(0)
+        rule.onNodeWithText("Route options").performScrollTo().tap()
+        listOf("At the destination", "Go back and forth", "Reverse", "Save to Library", "Schedule", "Export as GPX", "Import a GPX file").forEach { await(it) }
+        rule.onNodeWithText("More").performScrollTo().tap()
         rule.onNodeWithText("Flight").performScrollTo().tap()
         assertEquals(com.larpgps.app.core.TravelMode.FLIGHT, vm.travelMode)
         assertEquals(800 / 3.6, vm.routeSpeed, 1e-9)
-        rule.onNodeWithText("Area").performScrollTo().tap()
-        rule.onNodeWithText("Radius").assertExists()
+    }
+
+    private fun plan() = show {
+        val settings by vm.settings.collectAsStateWithLifecycle()
+        if (vm.plan != null) PlanScreen(vm, settings, MapController(rule.activity), null, onStart = { vm.startRoute() }, onLocate = {})
+        else RoutesScreen(vm, 80.dp) { vm.startRoute() }
+    }
+
+    @Test fun guidedFlowGoesFromStartToRunningRoute() {
+        authorise()
+        val pin = Selection(GeoPoint(9.0, 9.0), "Pin")
+        app.settings.update { it.copy(selection = pin) }
+        vm.chooseMode(com.larpgps.app.core.TravelMode.STRAIGHT)
+        plan()
+        rule.onNodeWithText("Choose starting location").tap()
+        await("Choose your starting location")
+        rule.onAllNodesWithText("Confirm starting location").assertCountEquals(0)
+        rule.runOnIdle { vm.placeDraft(GeoPoint(0.0, 0.0), "Home") }
+        await("Confirm starting location")
+        rule.onNodeWithText("Confirm starting location").tap()
+        await("Where do you want to go?")
+        assertEquals("the start stays on the map", listOf("A" to GeoPoint(0.0, 0.0)), vm.otherMarkers)
+        assertEquals("B", vm.draftLabel)
+        rule.runOnIdle { vm.placeDraft(GeoPoint(0.0, 0.01), "Work") }
+        await("Confirm destination")
+        rule.onNodeWithText("Confirm destination").tap()
+        listOf("1.11 km", "Estimated time", "Add stop", "Home", "Work").forEach { await(it) }
+        assertFalse("choosing places must not simulate anything", app.simulator.state.value.running)
+        assertEquals("nor move the map pin", pin, app.settings.value.selection)
+        rule.onNodeWithText("Start route").tap()
+        rule.runOnIdle {}
+        assertTrue(app.simulator.state.value.running)
+        assertEquals("Home to Work", app.simulator.state.value.name)
+        assertNull(vm.plan)
+        assertEquals(Tab.MAP, vm.tab)
+        rule.runOnIdle { vm.resetGps() }
+    }
+
+    @Test fun goingBackKeepsThePointsAlreadyChosen() {
+        vm.chooseMode(com.larpgps.app.core.TravelMode.STRAIGHT)
+        vm.newRoute()
+        vm.placeDraft(GeoPoint(0.0, 0.0), "A place"); assertTrue(vm.confirmDraft())
+        vm.placeDraft(GeoPoint(0.0, 0.01), "B place")
+        vm.planBack()
+        assertEquals(PlanStep.START, vm.plan); assertEquals("A place", vm.draft!!.name)
+        assertTrue(vm.confirmDraft())
+        assertEquals("the unconfirmed destination is still there", "B place", vm.draft!!.name)
+        assertTrue(vm.confirmDraft())
+        vm.planBack()
+        assertEquals(PlanStep.DESTINATION, vm.plan); assertEquals("B place", vm.draft!!.name)
+        vm.planBack(); vm.planBack()
+        assertNull(vm.plan)
+        assertEquals("a finished route survives leaving", listOf("A place", "B place"), vm.stops.map { it.name })
+    }
+
+    @Test fun cancellingANewRouteBringsTheOldOneBack() {
+        vm.chooseMode(com.larpgps.app.core.TravelMode.STRAIGHT)
+        vm.addStop(GeoPoint(0.0, 0.0), "Old A"); vm.addStop(GeoPoint(0.0, 0.01), "Old B")
+        vm.newRoute()
+        vm.placeDraft(GeoPoint(5.0, 5.0), "New"); vm.confirmDraft()
+        vm.cancelPlan()
+        assertNull(vm.plan)
+        assertEquals(listOf("Old A", "Old B"), vm.stops.map { it.name })
+        vm.newArea(); vm.cancelPlan()
+        assertEquals(com.larpgps.app.core.TravelMode.STRAIGHT, vm.travelMode)
+        assertTrue(vm.canStartRoute)
+    }
+
+    @Test fun duplicatePointsAreRefusedAndStopsGoInBetween() {
+        vm.chooseMode(com.larpgps.app.core.TravelMode.STRAIGHT)
+        vm.newRoute()
+        vm.placeDraft(GeoPoint(0.0, 0.0), "Start"); vm.confirmDraft()
+        vm.placeDraft(GeoPoint(0.0, 0.00001), "Same spot")
+        assertFalse(vm.confirmDraft())
+        assertTrue(vm.planError!!.contains("starting location"))
+        assertEquals(1, vm.stops.size)
+        vm.placeDraft(GeoPoint(0.0, 0.02), "End"); assertNull(vm.planError); assertTrue(vm.confirmDraft())
+        repeat(2) { i ->
+            vm.addStopOnMap()
+            assertEquals("${i + 1}", vm.draftLabel)
+            vm.placeDraft(GeoPoint(0.01, 0.005 + 0.005 * i), "Via $i"); assertTrue(vm.confirmDraft())
+        }
+        assertEquals(listOf("Start", "Via 0", "Via 1", "End"), vm.stops.map { it.name })
+        assertEquals(listOf("A", "1", "2", "B"), vm.markers.map { it.first })
+        vm.editPoint(1)
+        assertEquals("1", vm.draftLabel)
+        assertEquals(listOf("A", "2", "B"), vm.otherMarkers.map { it.first })
+        vm.placeDraft(GeoPoint(0.02, 0.005), "Moved"); assertTrue(vm.confirmDraft())
+        assertEquals("Moved", vm.stops[1].name); assertEquals(4, vm.stops.size)
+        assertEquals(PlanStep.PREVIEW, vm.plan)
+        vm.editPoint(0); vm.placeDraft(GeoPoint(3.0, 3.0), "Never confirmed"); vm.planBack()
+        assertEquals("Start", vm.stops[0].name)
+        vm.removeStop(2)
+        assertEquals(listOf("Start", "Moved", "End"), vm.stops.map { it.name })
+    }
+
+    @Test fun areaIsChosenOnTheMapWithARadius() {
+        plan()
+        rule.onNodeWithText("Wander inside an area").performScrollTo().tap()
+        await("Choose the centre of the area")
+        rule.runOnIdle { vm.placeDraft(GeoPoint(1.0, 1.0), "Park"); vm.confirmDraft() }
+        listOf("Radius", "Park", "Start moving in this area").forEach { await(it) }
+        assertTrue(vm.canStartRoute)
+    }
+
+    @Test fun searchFillsTheRouteMarkerNotTheMapPin() {
+        vm.newRoute()
+        vm.searchTarget = SearchTarget.ROUTE_COORDINATES
+        show { SearchScreen(vm) }
+        rule.onNodeWithText("Enter coordinates").assertExists()
+        rule.runOnIdle { vm.search("35.6762, 139.6503") }
+        rule.onNodeWithText("Use these coordinates").tap()
+        assertEquals(GeoPoint(35.6762, 139.6503), vm.draft!!.point)
+        assertNull(app.settings.value.selection)
     }
 
     @Test fun historyScreenRenders() {

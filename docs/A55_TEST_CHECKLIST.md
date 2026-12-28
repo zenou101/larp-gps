@@ -3,7 +3,7 @@
 No results are recorded for these yet. Tick them off; note anything that differs.
 
 ## Install and set up
-- [ ] Copy `LarpGPS-v1.2.0.apk` to the phone, open it in My Files, allow "Install unknown apps" for My Files.
+- [ ] Copy `LarpGPS-v1.3.0.apk` to the phone, open it in My Files, allow "Install unknown apps" for My Files.
 - [ ] Splash screen shows, then the setup wizard. The app does not close.
 - [ ] Developer options: Settings > About phone > Software information > tap Build number 7 times.
 - [ ] Developer options > Select mock location app > Larp GPS.
@@ -19,7 +19,7 @@ No results are recorded for these yet. Tick them off; note anything that differs
 ## Joystick, overlay, routes
 - [ ] In-app joystick moves the marker the way you push, also with the map rotated.
 - [ ] Settings > Joystick > Floating: allow permission, leave the app, drag it, collapse it, use Stop.
-- [ ] Build a 3-point route in Driving mode (it should follow roads), start it, watch progress, reverse, save, export GPX, import it again.
+- [ ] Plan a route with one stop in Driving mode (it should follow roads), start it, watch progress, reverse, save, export GPX, import it again.
 
 ## Background and system
 - [ ] Lock the screen for 15 minutes during a route; unlock and check it kept moving.
@@ -55,6 +55,17 @@ No results are recorded for these yet. Tick them off; note anything that differs
 - [ ] Scrolling, tab changes and panning feel smooth, also in Satellite with the joystick shown.
 - [ ] Rotate the phone with the floating joystick near an edge: it stays on screen.
 - [ ] Battery use after an hour with the screen off is acceptable.
+
+## New in 1.3.0
+- [ ] Installing over 1.2.0 keeps places, routes, theme and settings.
+- [ ] Routes > Choose starting location: tap the map, drag the A marker, confirm. The B page follows by itself and A stays visible.
+- [ ] Panning and pinching still work while a marker is shown; only touching the marker drags it.
+- [ ] The preview shows the whole route above the panel and draws the line once.
+- [ ] Change the start by tapping its name, swap the ends, add a stop, remove it.
+- [ ] Back from each page keeps the points; Cancel on a new route restores the old one.
+- [ ] My location places the marker at your real position, also when permission was off before.
+- [ ] Nothing in Google Maps changes until Start route is pressed.
+- [ ] Set the phone's font to its largest size: no button text is cut off.
 
 ## Optional: instrumented tests (needs a PC and USB debugging)
 

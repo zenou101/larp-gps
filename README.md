@@ -1,18 +1,18 @@
-# Larp GPS 1.2.0
+# Larp GPS 1.3.0
 
 Native Android app (Kotlin, Jetpack Compose) that simulates the device location with Android's mock location APIs.
 Free: no root, account, ads, purchases, analytics or usage limits. See `CHANGELOG.md`. Package `com.larpgps.app`, Android 9 (API 28) and newer, targets API 36.
 
 ## Install
 
-1. Copy `dist/LarpGPS-v1.2.0.apk` to the phone and open it (allow installs from that file manager).
+1. Copy `dist/LarpGPS-v1.3.0.apk` to the phone and open it (allow installs from that file manager).
 2. Follow the in-app wizard: enable Developer options, choose Larp GPS as the mock location app, allow precise location.
 3. Pick a place, press **Start simulation**.
 
 | APK | For |
 |---|---|
-| `dist/LarpGPS-v1.2.0.apk` | Phones (arm64, armv7). Release build, **signed with the local Android debug key**. |
-| `dist/LarpGPS-v1.2.0-debug.apk` | Debug build, all CPU types including emulators. |
+| `dist/LarpGPS-v1.3.0.apk` | Phones (arm64, armv7). Release build, **signed with the local Android debug key**. |
+| `dist/LarpGPS-v1.3.0-debug.apk` | Debug build, all CPU types including emulators. |
 
 Both use the same debug key. A build signed with another key cannot update these; you would uninstall first.
 
@@ -47,8 +47,7 @@ See `docs/THIRD_PARTY.md` and `docs/PRIVACY.md`.
 
 ## Verification status
 
-See `docs/TEST_REPORT.md`. The owner reports that a build of this version runs smoothly on a Galaxy A55;
-no structured device testing has been recorded. To do that, use `docs/A55_TEST_CHECKLIST.md`.
+See `docs/TEST_REPORT.md`. Version 1.3.0 has not been run on a phone yet. To do that, use `docs/A55_TEST_CHECKLIST.md`.
 
 ## Known limitations
 

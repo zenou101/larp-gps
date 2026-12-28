@@ -15,7 +15,7 @@ Requests go directly from your phone over HTTPS, and each provider sees your IP 
 • Maps: tiles.openfreemap.org receives the map areas you view.
 • Satellite: tiles.maps.eox.at (or your own provider) receives the areas you view.
 • Search and place names: photon.komoot.io receives your search text and the coordinates of points you select.
-• Road routes: routing.openstreetmap.de receives your route points, only for road modes (walking, running, cycling, driving, highway, or Custom with Follow roads).
+• Road routes: routing.openstreetmap.de receives your route points (including your real position if you choose My location as one), only for road modes (walking, running, cycling, driving, highway, or Custom with Follow roads).
 • Update check: api.github.com is asked for the newest Larp GPS release, at most once a day unless you press Check. No device details or location are included. Turn it off in Settings › Updates.
 • Google Play services receives simulated locations on this device so that apps using its location API see them.
 

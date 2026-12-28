@@ -88,7 +88,18 @@ private fun Main(vm: MainViewModel) {
         }.toTypedArray())
     }
 
-    map.onPick = { vm.follow = false; vm.select(it) }
+    // Asks for location only, to place "My location" on a route.
+    val locate = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (AndroidMockSink.hasFineLocation(context)) vm.placeAtMyLocation()
+        else vm.planError = "Location permission is off, so your position is unknown. Tap the map or search instead."
+    }
+    val planning = vm.plan != null
+    val picking = planning && vm.plan != PlanStep.PREVIEW
+    val onMap = planning || vm.tab == Tab.MAP
+
+    // While a route is being planned, taps place its marker and never move the simulation pin.
+    map.onPick = { if (picking) vm.placeDraft(it) else if (!planning) { vm.follow = false; vm.select(it) } }
+    map.onDraftMoved = { if (picking) vm.placeDraft(it) }
     map.onUserPan = { vm.follow = false }
     map.onError = { mapError = it }
     map.onCamera = { view -> if (view != vm.settings.value.camera) vm.update { it.copy(camera = view) } }
@@ -100,33 +111,49 @@ private fun Main(vm: MainViewModel) {
         if (!sim.running) vm.larp.lastRealLocation()?.let(map::showDevice)
         onPauseOrDispose {}
     }
-    LaunchedEffect(ready, settings.selection?.point) { map.showSelected(settings.selection?.point) }
-    LaunchedEffect(ready, sim.fix?.point) { map.showActive(sim.fix?.point, settings.updateMs, vm.follow && vm.tab == Tab.MAP) }
+    LaunchedEffect(ready, settings.selection?.point, planning) { map.showSelected(settings.selection?.point.takeIf { !planning }) }
+    LaunchedEffect(ready, sim.fix?.point) { map.showActive(sim.fix?.point, settings.updateMs, vm.follow && onMap) }
     LaunchedEffect(ready, settings.look().motion > 0f) { map.setPulse(settings.look().motion > 0f) }
-    LaunchedEffect(ready, vm.tab) { map.setVisible(vm.tab == Tab.MAP) }
+    LaunchedEffect(ready, onMap) { map.setVisible(onMap) }
     // A running route is drawn even when it was started from the Library, a schedule or a notification.
     val playing = (sim.motion as? com.larpgps.app.core.Motion.Route)?.path?.points
-    LaunchedEffect(ready, playing, vm.routeLine, vm.stops, vm.roadActive) {
-        if (playing != null && playing != vm.routeLine) map.showRoute(playing, listOf(playing.first(), playing.last()), true)
-        else map.showRoute(vm.routeLine, if (vm.stops.size > 30) emptyList() else vm.stops.map { it.point }, vm.roadActive)
+    // A road route has no line until the roads are known: a straight one would be misleading.
+    val planned = if (vm.needsRoads && !vm.roadActive) emptyList() else vm.routeLine
+    val foreign = !planning && playing != null && playing != vm.routeLine
+    LaunchedEffect(ready, playing, planned, foreign, vm.roadActive) {
+        if (foreign) map.showRoute(playing, true) else map.showRoute(planned, vm.roadActive, animate = planning && !settings.reducedMotion)
     }
-    LaunchedEffect(ready, vm.camera, vm.tab) {
+    val markers = if (foreign) listOf("A" to playing.first(), "B" to playing.last()) else if (picking) vm.otherMarkers else vm.markers
+    LaunchedEffect(ready, markers) { map.showMarkers(markers) }
+    LaunchedEffect(ready, vm.draft?.point, vm.draftLabel) { map.showDraft(vm.draftLabel, vm.draft?.point) }
+    // The preview frames the whole journey above its panel, again whenever the route changes.
+    var panel by remember { mutableIntStateOf(0) }
+    LaunchedEffect(ready, vm.plan, planned, vm.stops, panel > 0) {
+        if (!ready || vm.plan != PlanStep.PREVIEW || panel == 0) return@LaunchedEffect
+        delay(80)
+        val center = vm.areaCenter
+        val shape = if (vm.travelMode == com.larpgps.app.core.TravelMode.AREA && center != null)
+            listOf(0.0, 90.0, 180.0, 270.0).map { com.larpgps.app.core.Geo.destination(center, it, settings.areaRadius.toDouble()) }
+        else planned.ifEmpty { vm.stops.map { it.point } }
+        map.fit(shape, panel, !settings.reducedMotion)
+    }
+    LaunchedEffect(ready, vm.camera, onMap) {
         val request = vm.camera
-        if (!ready || request == null || vm.tab != Tab.MAP) return@LaunchedEffect
+        if (!ready || request == null || !onMap) return@LaunchedEffect
         when (request) {
             is CameraRequest.To -> map.flyTo(request.point, request.zoom, !settings.reducedMotion)
-            is CameraRequest.Fit -> map.fit(request.points)
         }
         vm.camera = null
     }
 
     val wander = sim.motion as? com.larpgps.app.core.Motion.Wander
-    val planned = if (vm.travelMode == com.larpgps.app.core.TravelMode.AREA) vm.stops.lastOrNull()?.point else null
-    LaunchedEffect(ready, wander?.center, wander?.radius, planned, settings.areaRadius) {
-        if (wander != null) map.showArea(wander.center, wander.radius) else map.showArea(planned, settings.areaRadius.toDouble())
+    val around = if (vm.travelMode != com.larpgps.app.core.TravelMode.AREA) null else if (picking) vm.draft?.point else vm.areaCenter
+    LaunchedEffect(ready, wander?.center, wander?.radius, around, planning, settings.areaRadius) {
+        if (wander != null && !planning) map.showArea(wander.center, wander.radius) else map.showArea(around, settings.areaRadius.toDouble())
     }
 
-    BackHandler(vm.tab != Tab.MAP && vm.searchTarget == null) { vm.tab = Tab.MAP }
+    BackHandler(!planning && vm.tab != Tab.MAP && vm.searchTarget == null) { vm.tab = Tab.MAP }
+    BackHandler(planning && vm.searchTarget == null) { vm.planBack() }
 
     val navGap = if (settings.navCompat) 24.dp else 6.dp
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -135,29 +162,37 @@ private fun Main(vm: MainViewModel) {
     Box(Modifier.fillMaxSize()) {
         MapHost(map, settings, sim.fix?.point ?: settings.selection?.point)
         val motion = LocalLook.current.motion
-        AnimatedContent(vm.tab, transitionSpec = {
-            val side = if (targetState.ordinal > initialState.ordinal) 1 else -1
-            val time = (240 * motion).toInt()
-            (fadeIn(tween(time)) + slideInHorizontally(spring(1f, 500f)) { (it / 14 * side * motion).toInt() }) togetherWith fadeOut(tween(time / 2))
-        }, label = "tabs") { tab ->
-            holder.SaveableStateProvider(tab) {
-                // Other tabs sit on an opaque layer that also stops touches reaching the map.
-                val cover = Modifier.fillMaxSize().ambient().clickable(interactionSource = null, indication = null) {}
-                when (tab) {
-                    Tab.MAP -> MapScreen(vm, settings, sim, map, mapError, contentBottom, issue = issue,
-                        onStart = { move -> withPermissions { vm.activate(move) } },
-                        onSetup = { vm.message = null; vm.larp.simulator.clearError(); vm.setupStep = com.larpgps.app.sim.SimService.issue(context)?.step ?: 0 })
-                    Tab.ROUTES -> Box(cover) { RoutesScreen(vm, contentBottom) { withPermissions { vm.startRoute() } } }
-                    Tab.LIBRARY -> Box(cover) { LibraryScreen(vm, contentBottom) { route -> withPermissions { vm.play(route) } } }
-                    Tab.SETTINGS -> Box(cover) { SettingsScreen(vm, contentBottom) }
+        AnimatedContent(planning, transitionSpec = { fadeIn(tween((260 * motion).toInt())) togetherWith fadeOut(tween((200 * motion).toInt())) }, label = "planning") { open ->
+            if (open) PlanScreen(vm, settings, map, mapError, onPanel = { panel = it }, onStart = { withPermissions { vm.startRoute() } }, onLocate = {
+                // Without permission the simulated place still works.
+                if (sim.running || AndroidMockSink.hasFineLocation(context)) vm.placeAtMyLocation()
+                else locate.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }) else Box(Modifier.fillMaxSize()) {
+                AnimatedContent(vm.tab, transitionSpec = {
+                    val side = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    val time = (240 * motion).toInt()
+                    (fadeIn(tween(time)) + slideInHorizontally(spring(1f, 500f)) { (it / 14 * side * motion).toInt() }) togetherWith fadeOut(tween(time / 2))
+                }, label = "tabs") { tab ->
+                    holder.SaveableStateProvider(tab) {
+                        // Other tabs sit on an opaque layer that also stops touches reaching the map.
+                        val cover = Modifier.fillMaxSize().ambient().clickable(interactionSource = null, indication = null) {}
+                        when (tab) {
+                            Tab.MAP -> MapScreen(vm, settings, sim, map, mapError, contentBottom, issue = issue,
+                                onStart = { move -> withPermissions { vm.activate(move) } },
+                                onSetup = { vm.message = null; vm.larp.simulator.clearError(); vm.setupStep = com.larpgps.app.sim.SimService.issue(context)?.step ?: 0 })
+                            Tab.ROUTES -> Box(cover) { RoutesScreen(vm, contentBottom) { withPermissions { vm.startRoute() } } }
+                            Tab.LIBRARY -> Box(cover) { LibraryScreen(vm, contentBottom) { route -> withPermissions { vm.play(route) } } }
+                            Tab.SETTINGS -> Box(cover) { SettingsScreen(vm, contentBottom) }
+                        }
+                    }
                 }
+                // A start requested from Saved or History reports its problem here.
+                if (vm.tab != Tab.MAP) vm.message?.let {
+                    Banner(it, Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = contentBottom), onDismiss = { vm.message = null })
+                }
+                NavBar(vm.tab, settings.updates.available(com.larpgps.app.BuildConfig.VERSION_NAME), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 10.dp, end = 10.dp, bottom = navGap).widthIn(max = 560.dp)) { vm.tab = it }
             }
         }
-        // A start requested from Saved or History reports its problem here.
-        if (vm.tab != Tab.MAP) vm.message?.let {
-            Banner(it, Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = contentBottom), onDismiss = { vm.message = null })
-        }
-        NavBar(vm.tab, settings.updates.available(com.larpgps.app.BuildConfig.VERSION_NAME), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 10.dp, end = 10.dp, bottom = navGap).widthIn(max = 560.dp)) { vm.tab = it }
 
         vm.toast?.let { text ->
             LaunchedEffect(text) { delay(2600); vm.toast = null }

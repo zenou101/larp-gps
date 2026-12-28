@@ -6,6 +6,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,8 +30,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,7 +127,7 @@ enum class Kind { PRIMARY, SECONDARY, DANGER }
 @Composable
 fun Pill(
     text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, kind: Kind = Kind.SECONDARY,
-    enabled: Boolean = true, onClick: () -> Unit,
+    enabled: Boolean = true, quiet: Boolean = false, onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val scale = pressScale(source)
@@ -139,12 +143,13 @@ fun Pill(
             .then(if (kind == Kind.PRIMARY && enabled && !LocalLook.current.lite) Modifier.shadow((9 * accent).dp, shape, ambientColor = Accent, spotColor = Accent) else Modifier)
             .clip(shape).background(fill)
             .border(1.dp, if (kind == Kind.PRIMARY) Color.White.copy(alpha = 0.2f) else Line, shape)
-            .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = rememberTap(onClick))
-            .heightIn(min = if (LocalLook.current.compact) 40.dp else 48.dp).padding(horizontal = 18.dp),
+            .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = if (quiet) onClick else rememberTap(onClick))
+            .heightIn(min = if (LocalLook.current.compact) 40.dp else 48.dp).padding(horizontal = 18.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(18.dp), color); Spacer(Modifier.width(8.dp)) }
-        Text(text, color = color, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Two lines leave room for large text sizes.
+        Text(text, color = color, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -154,15 +159,16 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
         modifier.clip(CircleShape)
             .background(if (selected) Accent.copy(alpha = 0.22f) else Ink.copy(alpha = 0.05f))
             .border(1.dp, if (selected) Accent else Line, CircleShape)
-            .clickable(role = Role.RadioButton, onClick = rememberTap(onClick))
-            .heightIn(min = 36.dp).padding(horizontal = 14.dp),
+            .selectable(selected, role = Role.RadioButton, onClick = rememberTap(onClick))
+            .heightIn(min = 40.dp).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = if (selected) Ink else Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
 }
 
+/** Choices that wrap onto more lines, so none is ever cut off at the edge. */
 @Composable
 fun <T> ChipRow(options: List<T>, selected: T?, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { Chip(label(it), it == selected) { onSelect(it) } }
     }
 }
@@ -213,8 +219,8 @@ fun ToggleRow(title: String, checked: Boolean, subtitle: String? = null, onChang
 }
 
 @Composable
-fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onChange: (Float) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, inset: Dp = 16.dp, onChange: (Float) -> Unit) {
+    Column(Modifier.padding(horizontal = inset, vertical = 6.dp)) {
         Row {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Text(shown, style = MaterialTheme.typography.labelMedium.merge(Numeric), color = AccentLight)
@@ -262,12 +268,13 @@ fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable Row
 }
 
 @Composable
-fun EmptyState(icon: ImageVector, title: String, message: String, modifier: Modifier = Modifier) {
+fun EmptyState(icon: ImageVector, title: String, message: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
     Column(modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(34.dp), Accent)
         Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(message, color = Muted, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(message, color = Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        if (action != null) Pill(action, Modifier.padding(top = 16.dp), onClick = onAction)
     }
 }
 
@@ -304,12 +311,12 @@ fun TextPrompt(title: String, placeholder: String, initial: String = "", onDismi
 
 /** Icon with a caption, for secondary actions that should not compete with the main button. */
 @Composable
-fun IconAction(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun IconAction(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, description: String = label, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val scale = pressScale(source)
     Column(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.35f }.clip(RoundedCornerShape(18.dp))
-            .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = rememberTap(onClick)).padding(vertical = 10.dp),
+            .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = rememberTap(onClick)).semantics { contentDescription = description }.padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(21.dp), AccentLight)

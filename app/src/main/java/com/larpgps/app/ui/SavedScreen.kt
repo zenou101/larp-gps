@@ -42,7 +42,7 @@ fun SavedScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, header: 
         if (header) item { Header("Saved") }
         item { Field(query, { query = it }, "Search saved places", icon = Icons.Search) }
         item {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("All", folder == null) { folder = null }
                 folders.forEach { f -> Chip(f.name, folder == f.name) { folder = f.name } }
                 Chip("+ Folder", false) { newFolder = true }
@@ -76,7 +76,7 @@ fun SavedScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, header: 
         }
         if (shown.isEmpty()) item {
             EmptyState(Icons.Bookmark, if (favorites.isEmpty()) "Nothing saved yet" else "No matches",
-                if (favorites.isEmpty()) "Pick a place on the map and tap the bookmark." else "Change the search or folder.")
+                if (favorites.isEmpty()) "Pick a place on the map and tap Save in its details." else "Change the search or folder.")
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.3.0
+
+Installs over 1.2.0 and older and keeps saved places, routes, history and settings.
+
+**Planning a route**
+- Routes opens with one button, "Choose starting location". Pick the start on a full-screen map, confirm, pick the destination, confirm, and the route appears with everything needed to start it.
+- Tap the map, drag the lettered marker, search, enter coordinates, or use a saved place or your location.
+- The preview shows start, stops, destination, distance, time, travel mode and speed. Tap a name to change that point, swap the ends, or add a stop.
+- Back keeps what you already chose. Cancelling a new route brings the previous one back. The same place twice in a row is refused.
+- Planning never starts a simulation and never moves the map pin.
+- The line is drawn along the route once the roads are known. Until then no straight line stands in for it.
+- "Use map pin" is gone. From a place's details, "Route" plans a route to it or extends the current one.
+
+**Routes screen**
+- Empty distances, times, disabled buttons and the empty schedule list no longer appear before there is a route.
+- Travel modes, repeat, reverse, save, schedule, rename and GPX are under "Route options".
+
+**Everywhere**
+- Choices that were cut off at the screen edge now wrap onto the next line: travel modes, repeat, timer, speeds, folders.
+- Large text sizes: buttons wrap instead of cutting words off.
+- Icon-only buttons in place details have captions. Screen readers hear which choice is selected and which item a delete button belongs to.
+- With no place chosen, the map offers "Choose a location" instead of a dead Start button.
+
 ## 1.2.0
 
 Installs over 1.1.0 and 1.0.0 and keeps saved places, routes, history and settings.
