@@ -1,7 +1,7 @@
 # Larp GPS for iPhone
 
 Native Swift app (SwiftUI, MapKit, Core Location) with no third-party code. iPhone only, iOS 17 and newer, version 1.3.0.
-It is separate from the Android project in the folder above.
+It is separate from the Android project in the folder above. Licence: [MIT](../LICENSE). All builds step by step: [BUILDING.md](../docs/BUILDING.md).
 
 **Status: in development, no release yet. It compiles and its unit tests pass on GitHub's macOS machines. It has not run on a
 real iPhone.** See [TEST_REPORT.md](docs/TEST_REPORT.md).
