@@ -67,6 +67,7 @@ final class FlowTests: XCTestCase {
         if XCTWaiter().wait(for: [ready], timeout: 60) != .completed { app.buttons["Use a straight line instead"].tap() }
         sleep(2)
         shot(app, "07-preview")
+        assertRouteVisible(app)
         // The last travel mode button once slipped underneath the speed slider.
         let more = app.buttons["More travel modes"], walking = app.buttons["Walking"]
         if more.exists, more.frame.minY > walking.frame.maxY { XCTAssertLessThanOrEqual(more.frame.maxY, app.sliders.firstMatch.frame.minY) }
@@ -142,6 +143,21 @@ final class FlowTests: XCTestCase {
         }
     }
 
+    /// Start and destination lie on the open part of the map, not underneath the bar or the panel.
+    @MainActor
+    private func assertRouteVisible(_ app: XCUIApplication) {
+        let bar = app.buttons["Close preview"].frame, start = app.buttons["Start route"].frame, screen = app.windows.firstMatch.frame
+        let sideways = screen.width > screen.height
+        for name in ["Point A", "Point B"] {
+            let pin = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+            XCTAssertTrue(pin.waitForExistence(timeout: 60), "\(name) is not on the map")
+            let at = pin.frame
+            XCTAssertTrue(screen.contains(at), "\(name) at \(at) is off the screen \(screen)")
+            if sideways { XCTAssertGreaterThan(at.minX, start.maxX, "\(name) at \(at) is behind the panel") }
+            else { XCTAssertGreaterThan(at.minY, bar.maxY, "\(name) at \(at) is behind the bar"); XCTAssertLessThan(at.maxY, app.buttons["Add stop"].frame.minY, "\(name) at \(at) is behind the panel") }
+        }
+    }
+
     /// Every named control must be whole on the screen and reachable by a finger.
     @MainActor
     private func assertReachable(_ app: XCUIApplication, _ names: [String], _ where_: String) {
@@ -187,6 +203,7 @@ final class FlowTests: XCTestCase {
         assertReachable(app, ["Start route", "Close preview"], "in the sideways preview")
         sleep(2)
         shot(app, "22-sideways-route")
+        assertRouteVisible(app)
         app.terminate()
 
         XCUIDevice.shared.orientation = .portrait

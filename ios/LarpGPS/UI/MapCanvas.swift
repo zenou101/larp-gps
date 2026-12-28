@@ -210,7 +210,8 @@ struct MapCanvas: UIViewRepresentable {
                 guard !rect.isNull else { return }
                 let smallest = 800 * MKMapPointsPerMeterAtLatitude(points[0].lat)
                 let shown = rect.insetBy(dx: min(0, (rect.width - smallest) / 2), dy: min(0, (rect.height - smallest) / 2))
-                map.setVisibleMapRect(shown, edgePadding: UIEdgeInsets(top: view.top + 40, left: view.leading + 36, bottom: view.bottom + 20, right: 36), animated: animated)
+                // The map adds this to its layout margins, which already keep clear of the bars and panels.
+                map.setVisibleMapRect(shown, edgePadding: UIEdgeInsets(top: 44, left: 22, bottom: 20, right: 22), animated: animated)
             }
         }
 
