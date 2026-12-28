@@ -72,7 +72,7 @@ struct SearchView: View {
         }
         if !app.places.isEmpty {
             Text("Saved").font(.footnote).foregroundStyle(look.muted).padding(.top, 6)
-            ForEach(app.places) { p in row(Place(point: p.point, name: p.name, region: p.point.pretty), "bookmark") { app.choose(Place(point: p.point, name: p.name), remember: false) } }
+            ForEach(app.places) { p in row(Place(point: p.point, name: p.name, region: p.point.pretty), p.symbol) { app.choose(Place(point: p.point, name: p.name), remember: false) } }
         }
     }
 

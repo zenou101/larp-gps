@@ -52,6 +52,8 @@ final class Planner {
     private(set) var road: [GeoPoint] = []
     private(set) var mode = TravelMode.drive
     private(set) var speed = 60 / 3.6
+    /// Whether Custom mode follows roads.
+    private(set) var customRoads = false
     private(set) var routing = false
     var error: String?
     /// A name the user gave; otherwise `title` describes the route.
@@ -82,12 +84,14 @@ final class Planner {
     /// Imported tracks are played as they are, not edited point by point.
     var isTrack: Bool { stops.count > 30 }
     var hasRoute: Bool { mode == .area ? !stops.isEmpty : stops.count > 1 }
-    var needsRoads: Bool { mode.profile != nil }
+    private var network: String? { mode == .custom && customRoads ? TravelMode.drive.profile : mode.profile }
+    var needsRoads: Bool { network != nil }
     var roadReady: Bool { needsRoads && road.count > 1 }
     /// Empty until a road route is known: a straight line would be misleading.
-    var line: [GeoPoint] {
+    var line: [GeoPoint] { Self.line(mode, stops, road, roads: needsRoads) }
+    static func line(_ mode: TravelMode, _ stops: [Stop], _ road: [GeoPoint], roads: Bool) -> [GeoPoint] {
         if mode == .area { return [] }
-        if needsRoads { return road }
+        if roads { return road }
         let points = stops.map(\.point)
         return mode == .flight ? Geo.greatCircle(points) : points
     }
@@ -143,7 +147,7 @@ final class Planner {
     func newArea() { begin(.center, .area, nil) }
 
     private func begin(_ step: PlanStep, _ mode: TravelMode, _ end: Stop?) {
-        let old = (stops: stops, road: road, mode: self.mode, speed: speed, name: name)
+        let old = (stops: stops, road: road, mode: self.mode, speed: speed, name: name, roads: customRoads)
         undo = { [weak self] in
             guard let self else { return }
             self.stops = old.stops
@@ -151,6 +155,7 @@ final class Planner {
             self.mode = old.mode
             self.speed = old.speed
             self.name = old.name
+            self.customRoads = old.roads
             self.app?.settings.travelMode = old.mode
         }
         origin = app?.tab ?? .routes
@@ -284,12 +289,14 @@ final class Planner {
 
     func choose(_ mode: TravelMode) {
         guard mode != self.mode else { return }
-        let before = self.mode.profile
+        let before = network
         self.mode = mode
         speed = defaultSpeed(mode)
         app?.settings.travelMode = mode
-        if mode.profile != before { road = []; requestRoad() }
+        if network != before { road = []; requestRoad() }
     }
+
+    func setRoads(_ on: Bool) { customRoads = on; road = []; requestRoad() }
 
     func setSpeed(_ mps: Double) {
         speed = Speed.clamp(mps)
@@ -327,13 +334,13 @@ final class Planner {
 
     /// Clears the route at the user's request and offers to take that back for a few seconds.
     func remove() {
-        let old = (stops: stops, road: road, mode: mode, speed: speed, name: name)
+        let old = (stops: stops, road: road, mode: mode, speed: speed, name: name, roads: customRoads)
         clear()
         restore = { [weak self] in
             guard let self else { return }
             self.cancelRouting()
             self.restoreTask?.cancel(); self.restore = nil
-            self.stops = old.stops; self.road = old.road; self.mode = old.mode; self.speed = old.speed; self.name = old.name
+            self.stops = old.stops; self.road = old.road; self.mode = old.mode; self.speed = old.speed; self.name = old.name; self.customRoads = old.roads
             self.app?.settings.travelMode = old.mode
             if self.needsRoads, !self.roadReady { self.requestRoad() }
         }
@@ -354,7 +361,7 @@ final class Planner {
     /// Fetches road geometry. A path already held is kept if the request fails.
     func requestRoad() {
         cancelRouting()
-        guard let profile = mode.profile, stops.count > 1 else { return }
+        guard let profile = network, stops.count > 1 else { return }
         guard stops.count <= 25 else { error = "Road routing supports up to 25 points."; return }
         routing = true
         let points = stops.map(\.point)
@@ -369,6 +376,7 @@ final class Planner {
                 if Task.isCancelled || error is CancellationError { return }
                 guard let self else { return }
                 if self.road.isEmpty { self.error = error.localizedDescription }
+                self.app?.log("Routes", error.localizedDescription)
             }
             self?.routing = false
         }
@@ -395,15 +403,21 @@ final class Planner {
         }
     }
 
+    func saved() -> SavedRoute? {
+        guard canStart, let app else { return nil }
+        return SavedRoute(name: title, stops: stops, road: road, speed: speed, mode: mode, radius: mode == .area ? app.settings.areaRadius : 0)
+    }
+
     func save() {
-        guard canStart, let app else { return }
-        app.save(SavedRoute(name: title, stops: stops, road: road, speed: speed, mode: mode, radius: mode == .area ? app.settings.areaRadius : 0))
+        guard let app, let route = saved() else { return }
+        app.save(route)
         app.toast = "Route saved to Library"
     }
 
     func load(_ route: SavedRoute) {
         cancelRouting()
         stops = route.stops; road = route.road; mode = route.mode; speed = Speed.clamp(route.speed); name = route.name
+        customRoads = route.mode == .custom && route.road.count > 1
         app?.settings.travelMode = route.mode
         if route.radius > 0 { app?.settings.areaRadius = route.radius }
         if needsRoads, !roadReady { requestRoad() }

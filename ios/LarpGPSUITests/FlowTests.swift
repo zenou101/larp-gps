@@ -94,4 +94,43 @@ final class FlowTests: XCTestCase {
         sleep(1)
         shot(app, "12-pearl")
     }
+
+    /// Opens with example data and visits what the first walk does not.
+    @MainActor
+    func testUpdateNoticeLibraryAndDiagnostics() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-uiSample"]
+        app.launch()
+        XCTAssertTrue(app.buttons["View update"].waitForExistence(timeout: 60))
+        shot(app, "13-update")
+        app.buttons["Later"].tap()
+        XCTAssertTrue(app.buttons["View update"].waitForNonExistence(timeout: 60))
+        app.buttons["Start simulation"].tap()
+        XCTAssertTrue(app.buttons["Hide joystick"].waitForExistence(timeout: 60))
+        sleep(2)
+        shot(app, "14-joystick")
+
+        app.buttons["tab-Routes"].tap()
+        XCTAssertTrue(app.staticTexts["Schedules"].waitForExistence(timeout: 60))
+        shot(app, "15-schedules")
+        app.buttons["tab-Library"].tap()
+        XCTAssertTrue(app.buttons["Edit Louvre"].waitForExistence(timeout: 60))
+        shot(app, "16-folders")
+        app.buttons["Edit Louvre"].tap()
+        XCTAssertTrue(app.buttons["Icon home"].waitForExistence(timeout: 60))
+        shot(app, "17-edit")
+        app.buttons["Save"].tap()
+        sleep(1)
+
+        for (page, name, sign) in [("Updates", "18-updates", "Check for updates"), ("Diagnostics", "19-diagnostics", "Save report to a file")] {
+            app.buttons["tab-Settings"].tap()
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", page)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 60))
+            row.tap()
+            XCTAssertTrue(app.buttons[sign].waitForExistence(timeout: 60))
+            sleep(1)
+            shot(app, name)
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
 }

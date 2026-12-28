@@ -17,10 +17,14 @@ struct MapCanvas: UIViewRepresentable {
     var top: CGFloat
     var bottom: CGFloat
     var camera: CameraRequest?
+    /// Address template of the user's own satellite tiles, or empty.
+    var tiles: String
     var onTap: (GeoPoint) -> Void
     var onDrag: (GeoPoint) -> Void
     var onPan: () -> Void
     var onHeading: (Double) -> Void
+    /// Centre and camera height, once the map has come to rest.
+    var onRest: (GeoPoint, Double) -> Void
 
     struct Area: Equatable { let center: GeoPoint; let radius: Double }
 
@@ -67,6 +71,7 @@ struct MapCanvas: UIViewRepresentable {
         private var markerPins: [Pin] = []
         private var lines: [MKPolyline] = []
         private var circle: MKCircle?
+        private var tiles: MKTileOverlay?
         private var drawn = 1.0
         private var drawing: Timer?
         private var lastCamera: UUID?
@@ -89,6 +94,13 @@ struct MapCanvas: UIViewRepresentable {
                 }
                 // The standard map stays light, as on Android; the themed one follows the theme.
                 map.overrideUserInterfaceStyle = new.mapLook == .themed && !new.look.palette.light ? .dark : .light
+            }
+            let source = new.mapLook == .satellite ? new.tiles : ""
+            if (tiles?.urlTemplate ?? "") != source {
+                if let tiles { map.removeOverlay(tiles) }
+                tiles = source.isEmpty ? nil : MKTileOverlay(urlTemplate: source)
+                tiles?.maximumZ = 19
+                if let tiles { map.insertOverlay(tiles, at: 0, level: .aboveRoads) }
             }
             if old?.top != new.top || old?.bottom != new.bottom {
                 map.insetsLayoutMarginsFromSafeArea = false
@@ -114,10 +126,19 @@ struct MapCanvas: UIViewRepresentable {
                 circle = new.area.map { MKCircle(center: $0.center.coordinate, radius: $0.radius) }
                 if let circle { map.addOverlay(circle) }
             }
-            if let request = new.camera, request.id != lastCamera, map.bounds.height > 0 {
-                lastCamera = request.id
-                move(map, request.kind, animated: old != nil && new.look.motion > 0)
-            }
+            applyCamera(map, animated: old != nil && new.look.motion > 0)
+        }
+
+        private func applyCamera(_ map: MKMapView, animated: Bool) {
+            guard let request = view.camera, request.id != lastCamera, map.bounds.height > 0 else { return }
+            lastCamera = request.id
+            move(map, request.kind, animated: animated)
+        }
+
+        private func turn(_ map: MKMapView, animated: Bool, _ change: (MKMapCamera) -> Void) {
+            guard let camera = map.camera.copy() as? MKMapCamera else { return }
+            change(camera)
+            map.setCamera(camera, animated: animated)
         }
 
         private func replace(_ old: Pin?, on map: MKMapView, with new: Pin?) -> Pin? {
@@ -175,6 +196,9 @@ struct MapCanvas: UIViewRepresentable {
 
         private func move(_ map: MKMapView, _ kind: CameraRequest.Kind, animated: Bool) {
             switch kind {
+            case let .zoom(factor): turn(map, animated: animated) { $0.centerCoordinateDistance *= factor }
+            case .north: turn(map, animated: animated) { $0.heading = 0 }
+            case let .restore(point, distance): turn(map, animated: false) { $0.centerCoordinate = point.coordinate; $0.centerCoordinateDistance = distance }
             case let .go(point, metres):
                 let current = map.region.span.latitudeDelta * 111_000
                 let size = metres ?? min(current, 8000)
@@ -228,6 +252,7 @@ struct MapCanvas: UIViewRepresentable {
                 renderer.strokeEnd = drawn
                 return renderer
             }
+            if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
             if let circle = overlay as? MKCircle {
                 let renderer = MKCircleRenderer(circle: circle)
                 renderer.fillColor = UIColor(view.look.accent.opacity(0.14))
@@ -245,8 +270,16 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            // The first request can arrive before the map has a size.
+            applyCamera(mapView, animated: false)
             let heading = mapView.camera.heading
             Task { @MainActor in self.view.onHeading(heading) }
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            guard mapView.bounds.height > 0, view.camera == nil || view.camera?.id == lastCamera else { return }
+            let point = GeoPoint(mapView.camera.centerCoordinate), distance = mapView.camera.centerCoordinateDistance
+            Task { @MainActor in self.view.onRest(point, distance) }
         }
 
         // MARK: Touch

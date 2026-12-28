@@ -10,7 +10,7 @@ enum Tab: Int, CaseIterable {
 enum LibraryTab: String, CaseIterable { case places = "Places", routes = "Routes", history = "History" }
 
 struct CameraRequest: Equatable {
-    enum Kind: Equatable { case go(GeoPoint, metres: Double?), fit([GeoPoint]) }
+    enum Kind: Equatable { case go(GeoPoint, metres: Double?), fit([GeoPoint]), zoom(Double), north, restore(GeoPoint, distance: Double) }
     let id = UUID()
     let kind: Kind
 }
@@ -25,12 +25,18 @@ final class AppModel {
     let store: Store
     let simulator = Simulator()
     let planner: Planner
+    let updater = Updater()
+    /// The model behind the running app, for shortcuts and notifications.
+    static weak var current: AppModel?
 
     var settings: Settings { didSet { if settings != oldValue { settingsChanged() } } }
     private(set) var places: [SavedPlace]
     private(set) var routes: [SavedRoute]
     private(set) var history: [HistoryEntry]
     private(set) var recent: [Place]
+    private(set) var folders: [String]
+    private(set) var errors: [String]
+    var schedules: [Schedule]
 
     var tab = Tab.map
     var libraryTab = LibraryTab.places
@@ -39,10 +45,18 @@ final class AppModel {
     var search: SearchPurpose?
     var toast: String?
     var heading = 0.0
+    /// Step of the short tour on the map; 0 when it is not running.
+    var tour = 0
+    /// Set after a tap on the map, so an accidental one can be taken back.
+    var undoOffered = false
+    private var previous: [Place?] = []
     /// A start waiting for the user to confirm it.
     var pendingStart: (() -> Void)?
 
     @ObservationIgnored let device = DeviceLocation()
+    /// Replaced in tests, which must not ask for permission.
+    @ObservationIgnored var askAlerts: () async -> Bool = { await Alerts.allowed() }
+    @ObservationIgnored var armAlert: (Schedule, String) -> Void = { Alerts.arm($0, $1) }
     @ObservationIgnored private var naming: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
 
@@ -53,11 +67,17 @@ final class AppModel {
         routes = store.load([SavedRoute].self, "routes") ?? []
         history = store.load([HistoryEntry].self, "history") ?? []
         recent = store.load([Place].self, "recent") ?? []
+        folders = store.load([String].self, "folders") ?? []
+        errors = store.load([String].self, "errors") ?? []
+        schedules = store.load([Schedule].self, "schedules") ?? []
         planner = Planner()
         planner.app = self
         planner.adopt(settings)
         simulator.onEnd = { [weak self] seconds, byTimer in self?.ended(seconds, byTimer) }
         applyToSimulator()
+        // Open where the map was left.
+        let last = settings.camera.split(separator: ",").compactMap { Double($0) }
+        if last.count == 3, last[2] > 0, GeoPoint(lat: last[0], lon: last[1]).isValid { camera = CameraRequest(kind: .restore(GeoPoint(lat: last[0], lon: last[1]), distance: last[2])) }
     }
 
     // MARK: Settings
@@ -65,6 +85,7 @@ final class AppModel {
     private func applyToSimulator() {
         simulator.deadZone = settings.deadZone
         simulator.sensitivity = settings.sensitivity
+        simulator.interval = min(max(settings.updateMs, 100), 2000) / 1000
         if !simulator.running { simulator.speed = settings.speed }
     }
 
@@ -80,14 +101,44 @@ final class AppModel {
 
     func saveNow() { store.save(settings, "settings") }
 
-    private func keep<T: Encodable>(_ value: T, _ name: String) {
-        if !store.save(value, name) { toast = "That change could not be saved. Check free storage." }
+    func keep<T: Encodable>(_ value: T, _ name: String) {
+        if !store.save(value, name) { toast = "That change could not be saved. Check free storage."; log("Storage", "\(name) could not be written") }
+    }
+
+    /// Adds to the short, local list on the diagnostics page. Never uploaded.
+    func log(_ source: String, _ message: String) {
+        let text = "\(source): \(ErrorText.redact(message).prefix(300))"
+        // A failure that repeats should not push everything else out.
+        if errors.first?.hasSuffix(text) == true { return }
+        errors = Array(([Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false)) + "  " + text] + errors).prefix(40))
+        store.save(errors, "errors")
+    }
+    func clearErrors() { errors = []; store.save(errors, "errors") }
+
+    // MARK: Updates
+
+    /// An update worth showing on the map: once per release and never during a simulation.
+    var updateOffered: Bool {
+        let info = settings.updates
+        return info.available(Bundle.main.version) && info.dismissed != info.tag && !simulator.running && tour == 0
+    }
+
+    func checkUpdates(manual: Bool) async {
+        let result = await updater.check(settings.updates, manual: manual)
+        var info = result
+        // Choices made while the check was running stay.
+        info.auto = settings.updates.auto
+        info.dismissed = settings.updates.dismissed
+        if info != settings.updates { settings.updates = info }
+        if result.problem == .failed { log("Updates", "The check failed") }
     }
 
     // MARK: Pin on the map
 
     func select(_ point: GeoPoint, name: String? = nil, region: String = "", fly: Bool = false) {
         naming?.cancel()
+        previous = Array((previous + [settings.selection]).suffix(20))
+        undoOffered = name == nil
         settings.selection = Place(point: point, name: name ?? "Dropped pin", region: region)
         if fly { go(point) }
         guard name == nil else { return }
@@ -96,6 +147,13 @@ final class AppModel {
             guard !Task.isCancelled, let found = await Places.name(point), let self, self.settings.selection?.point == point else { return }
             self.settings.selection = found
         }
+    }
+
+    var canUndo: Bool { !previous.isEmpty }
+    func undoSelection() {
+        naming?.cancel()
+        undoOffered = false
+        if let last = previous.popLast() { settings.selection = last }
     }
 
     func show(_ point: GeoPoint, name: String, region: String = "") {
@@ -196,12 +254,38 @@ final class AppModel {
     // MARK: Library
 
     func save(_ place: SavedPlace) {
+        addFolder(place.folder)
         if let i = places.firstIndex(where: { $0.id == place.id }) { places[i] = place } else { places.insert(place, at: 0) }
         keep(places, "places")
     }
+    func addFolder(_ name: String) {
+        let name = String(name.trimmingCharacters(in: .whitespaces).prefix(60))
+        guard !name.isEmpty, !folders.contains(name) else { return }
+        folders = (folders + [name]).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        keep(folders, "folders")
+    }
+    /// Removes the folder and keeps its places.
+    func deleteFolder(_ name: String) {
+        folders.removeAll { $0 == name }
+        for i in places.indices where places[i].folder == name { places[i].folder = "" }
+        keep(folders, "folders"); keep(places, "places")
+    }
+    func importPlaces(_ data: Data) {
+        do {
+            let known = Set(places.map { [$0.name, $0.point.pretty] })
+            let fresh = try Backup.read(data).filter { !known.contains([$0.name, $0.point.pretty]) }
+            places = (places + fresh).sorted { $0.createdAt > $1.createdAt }
+            keep(places, "places")
+            fresh.forEach { addFolder($0.folder) }
+            toast = "Imported \(fresh.count) places"
+        } catch {
+            toast = "Import failed. \(error.localizedDescription)"
+            log("Files", "Import failed")
+        }
+    }
     func delete(_ place: SavedPlace) { places.removeAll { $0.id == place.id }; keep(places, "places") }
     func save(_ route: SavedRoute) { routes.insert(route, at: 0); keep(routes, "routes") }
-    func delete(_ route: SavedRoute) { routes.removeAll { $0.id == route.id }; keep(routes, "routes") }
+    func delete(_ route: SavedRoute) { schedules.filter { $0.routeId == route.id }.forEach(delete); routes.removeAll { $0.id == route.id }; keep(routes, "routes") }
     func delete(_ entry: HistoryEntry) { history.removeAll { $0.id == entry.id }; keep(history, "history") }
     func clearHistory() { history = []; keep(history, "history") }
 
@@ -209,9 +293,13 @@ final class AppModel {
         simulator.stop()
         saving?.cancel()
         planner.clear()
+        schedules.forEach(delete)
+        previous = []; undoOffered = false
+        folders = []; errors = []
         places = []; routes = []; history = []; recent = []
         store.clear()
         settings.selection = nil
+        settings.camera = ""
         saveNow()
         toast = "Local data cleared"
     }

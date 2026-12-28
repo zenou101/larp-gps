@@ -9,5 +9,11 @@ First version of the native iPhone app, matching the Android design.
 - Driving, cycling, walking, running, highway, straight line, flight and area. Adjustable speed.
 - Movement inside the app with pause, stop on the spot, session timer and joystick.
 - Search, coordinates, saved places and routes, history, GPX import and export, GPX for Xcode.
+- Update notice on the map and an Updates page. It only opens the release page.
+- Schedules, once or daily, by notification. Shortcuts and Siri actions to start and stop.
+- Folders, icons, notes, sorting, and export and import of saved places in the same file format as Android.
+- Custom travel mode with optional roads, undo for a misplaced pin, custom speed entry, update interval.
+- Movable joystick, zoom buttons, reset to north, extra navigation spacing, your own satellite source.
+- The map reopens where you left it. Short tour, help and diagnostics with a report that leaves out places.
 - Eight themes with a custom accent, glow, glass and motion settings.
 - Data stays on the phone. No account, ads, purchases, analytics or tracking.

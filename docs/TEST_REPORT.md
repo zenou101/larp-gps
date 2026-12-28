@@ -1,7 +1,7 @@
 # Test report, 1.3.0 (2026-12-28)
 
-The checks below ran on a PC. Version 1.3.0 has not been run on a phone or emulator. The owner reported that a 1.2.0
-build ran smoothly on a Galaxy A55; that says nothing yet about the new route planning.
+The checks below ran on a PC. The owner tried the 1.3.0 build on a Galaxy A55 and reported
+that it "works perfectly". That was a hands-on try, not a step-by-step run of the list at the end.
 
 | Check | Result |
 |---|---|

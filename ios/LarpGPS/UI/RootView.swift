@@ -99,14 +99,20 @@ private struct MainView: View {
             markers: markers, draft: planner.draft.map { Marker(label: planner.draftLabel, point: $0.point) }, line: line, road: road, area: area,
             follow: app.follow && !planning && app.tab == .map,
             top: safe.top + (planner.step == .preview ? 60 : 110), bottom: planner.step == .preview && panel > 0 ? panel + safe.bottom : safe.bottom + 150,
-            camera: app.camera,
+            camera: app.camera, tiles: app.settings.tiles,
             onTap: { point in
                 // While planning, taps place the route marker and never move the pin.
                 if planning { planner.place(point) } else { app.follow = false; app.select(point) }
             },
             onDrag: { planner.place($0) },
             onPan: { app.follow = false },
-            onHeading: { if abs($0 - app.heading) > 0.5 { app.heading = $0 } }
+            onHeading: { if abs($0 - app.heading) > 0.5 { app.heading = $0 } },
+            onRest: { point, distance in
+                // Not while the map follows a journey, which would write to storage all the time.
+                if planning || (app.follow && sim.running) { return }
+                let place = String(format: "%.5f,%.5f,%.0f", locale: Locale(identifier: "en_US_POSIX"), point.lat, point.lon, distance)
+                if app.settings.camera != place { app.settings.camera = place }
+            }
         )
     }
 }
@@ -126,6 +132,7 @@ private struct Toast: View {
 }
 
 struct NavBar: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.look) private var look
     @Binding var tab: Tab
     @Namespace private var space
@@ -144,7 +151,7 @@ struct NavBar: View {
                 }.buttonStyle(.plain).accessibilityLabel(t.label).accessibilityIdentifier("tab-\(t.label)").accessibilityAddTraits(t == tab ? .isSelected : [])
             }
         }
-        .padding(6).glass(34, strong: true).frame(maxWidth: 560).padding(.horizontal, 12).padding(.bottom, 4)
+        .padding(6).glass(34, strong: true).frame(maxWidth: 560).padding(.horizontal, 12).padding(.bottom, app.settings.extraSpacing ? 22 : 4)
         // The bar keeps its size; its labels may shrink but never push the map away.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -159,7 +166,7 @@ struct Page<Content: View>: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let title { PageTitle(text: title) }
                 content
-            }.padding(.horizontal, 16).padding(.bottom, 100).frame(maxWidth: 620).frame(maxWidth: .infinity)
+            }.padding(.horizontal, 16).padding(.bottom, 120).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.scrollDismissesKeyboard(.interactively)
     }
 }

@@ -114,6 +114,104 @@ final class AppTests: XCTestCase {
         sim.stop(); XCTAssertNil(sim.fix)
     }
 
+    func testVersionsCompareAsNumbers() {
+        XCTAssertTrue(Version("1.3.0")! < Version("v1.10.0")!)
+        XCTAssertTrue(Version("1.3.0-beta.2")! < Version("1.3.0-beta.10")!); XCTAssertTrue(Version("1.3.0-beta")! < Version("1.3.0")!)
+        XCTAssertFalse(Version("1.3")! < Version("1.3.0")!)
+        for bad in ["", "latest", "1", "1.2.3.4", "1.x", "v"] { XCTAssertNil(Version(bad), bad) }
+    }
+
+    private func reply(_ status: Int, _ body: String, _ headers: [String: String] = [:]) -> (URLRequest) async throws -> (Data, HTTPURLResponse) {
+        { request in (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!) }
+    }
+
+    func testUpdateCheck() async {
+        let updater = Updater()
+        var time = Date(timeIntervalSince1970: 1_800_000_000)
+        updater.now = { time }
+        func release(_ asset: String) -> String { #"{"tag_name":"v9.0.0","html_url":"https://evil.example/x","body":"New","published_at":"2026-12-01T10:00:00Z","assets":[{"name":"\#(asset)"}]}"# }
+        updater.fetch = reply(200, release("LarpGPS-v9.0.0.apk"))
+        var info = await updater.check(UpdateInfo(), manual: false)
+        XCTAssertFalse(info.available("1.3.0"), "an Android-only release is no iPhone update"); XCTAssertNil(info.problem); XCTAssertNotNil(info.published)
+        updater.fetch = reply(200, release("LarpGPS.ipa"))
+        let early = await updater.check(info, manual: false)
+        XCTAssertEqual(early, info, "at most once a day")
+        info = await updater.check(info, manual: true)
+        XCTAssertTrue(info.available("1.3.0")); XCTAssertFalse(info.available("9.0.0"))
+        XCTAssertEqual(Updater.page(info).absoluteString, "https://github.com/zenou101/larp-gps/releases/tag/v9.0.0", "a foreign link is not followed")
+        updater.fetch = reply(429, "", ["Retry-After": "600"])
+        info = await updater.check(info, manual: true)
+        XCTAssertEqual(info.problem, .limited); XCTAssertTrue(info.available("1.3.0"), "the update already found stays")
+        updater.fetch = { _ in XCTFail("must wait"); throw URLError(.badURL) }
+        info = await updater.check(info, manual: true)
+        XCTAssertEqual(info.problem, .limited)
+        time.addTimeInterval(700)
+        updater.fetch = { _ in throw URLError(.notConnectedToInternet) }
+        info = await updater.check(info, manual: true)
+        XCTAssertEqual(info.problem, .offline)
+        updater.fetch = reply(200, "nonsense")
+        info = await updater.check(info, manual: true)
+        XCTAssertEqual(info.problem, .failed)
+    }
+
+    func testUpdateNoticeShowsOncePerRelease() {
+        let app = make()
+        app.settings.updates.tag = "v99.0.0"; app.settings.updates.iphone = true
+        XCTAssertTrue(app.updateOffered)
+        app.simulator.start(at: a, name: "x"); XCTAssertFalse(app.updateOffered); app.simulator.stop()
+        app.settings.updates.dismissed = "v99.0.0"; XCTAssertFalse(app.updateOffered)
+    }
+
+    func testBackupMatchesAndroidAndRefusesOtherFiles() throws {
+        let app = make()
+        app.importPlaces(Data(#"{"app":"LarpGPS","version":1,"favorites":[{"name":"Home","lat":1.5,"lon":2.5,"folder":"Trips","icon":"home","notes":"n","createdAt":1700000000000},{"name":" ","lat":3,"lon":4}]}"#.utf8))
+        XCTAssertEqual(app.places.map(\.name).sorted(), ["Home", "Saved location"]); XCTAssertEqual(app.folders, ["Trips"])
+        let text = Backup.write(app.places)
+        app.importPlaces(Data(text.utf8)); XCTAssertEqual(app.places.count, 2, "no duplicates")
+        let home = try XCTUnwrap(try Backup.read(Data(text.utf8)).first { $0.name == "Home" })
+        XCTAssertEqual(home.icon, "home"); XCTAssertEqual(home.note, "n"); XCTAssertEqual(home.createdAt.timeIntervalSince1970, 1_700_000_000, accuracy: 1)
+        for bad in ["x", #"{"app":"Other","version":1,"favorites":[]}"#, #"{"app":"LarpGPS","version":1,"favorites":[{"name":"x","lat":95,"lon":0}]}"#] {
+            XCTAssertThrowsError(try Backup.read(Data(bad.utf8)))
+        }
+        app.deleteFolder("Trips"); XCTAssertEqual(app.places.count, 2); XCTAssertTrue(app.places.allSatisfy { $0.folder.isEmpty })
+    }
+
+    func testSchedules() async throws {
+        let app = make()
+        var armed: [Schedule] = []
+        app.armAlert = { s, _ in armed.append(s) }
+        app.askAlerts = { true }
+        app.planner.setStops([Stop(point: a, name: "A"), Stop(point: b, name: "B")])
+        await app.schedule(at: Date().addingTimeInterval(-3600), daily: false); XCTAssertTrue(app.schedules.isEmpty)
+        await app.schedule(at: Date().addingTimeInterval(-3600), daily: true)
+        await app.schedule(at: Date().addingTimeInterval(3600), daily: false)
+        XCTAssertEqual(app.schedules.count, 2); XCTAssertEqual(app.routes.count, 1, "the same route is stored once"); XCTAssertTrue(armed.allSatisfy { $0.at > Date() })
+        let once = try XCTUnwrap(app.schedules.first { !$0.daily })
+        app.fire(once.id.uuidString)
+        XCTAssertTrue(app.simulator.running); XCTAssertEqual(app.schedules.first { $0.id == once.id }?.enabled, false)
+        let daily = try XCTUnwrap(app.schedules.first { $0.daily })
+        app.fire(daily.id.uuidString)
+        XCTAssertTrue(app.schedules.first { $0.daily }?.lastResult.hasPrefix("Skipped") ?? false)
+        app.simulator.stop()
+        app.reviewSchedules(now: Date().addingTimeInterval(3 * 86_400))
+        XCTAssertTrue(app.schedules.first { $0.daily }?.lastResult.hasPrefix("Not started") ?? false)
+        app.delete(app.routes[0]); XCTAssertTrue(app.schedules.isEmpty); XCTAssertEqual(armed.last?.enabled, false)
+        app.askAlerts = { false }
+        await app.schedule(at: Date().addingTimeInterval(3600), daily: false); XCTAssertTrue(app.schedules.isEmpty)
+    }
+
+    func testUndoPinCustomRoadsAndErrors() async throws {
+        let app = make(), p = app.planner
+        app.select(a, name: "First"); app.select(b, name: "Second"); app.undoSelection()
+        XCTAssertEqual(app.settings.selection?.name, "First")
+        p.setStops([Stop(point: a, name: "A"), Stop(point: b, name: "B")]); p.choose(.custom)
+        XCTAssertFalse(p.needsRoads); XCTAssertTrue(p.canStart)
+        p.setRoads(true); XCTAssertTrue(p.needsRoads); try await wait("road") { p.roadReady }
+        p.save(); p.clear(); p.load(app.routes[0]); XCTAssertTrue(p.customRoads); XCTAssertTrue(p.canStart)
+        app.log("Test", "failed at 48.85837 on https://example.com/a")
+        XCTAssertTrue(app.errors[0].hasSuffix("Test: failed at [number] on [address]"))
+    }
+
     func testDataSurvivesARestartAndDamage() throws {
         let app = make()
         app.settings.theme = .emerald; app.settings.selection = Place(point: a, name: "Here"); app.saveNow()

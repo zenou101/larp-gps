@@ -31,6 +31,18 @@ struct Settings: Codable, Equatable {
     var joystickSize = 150.0
     var joystickOpacity = 0.9
     var joystickOnRight = false
+    /// How far the joystick was dragged from its corner.
+    var joystickX = 0.0
+    var joystickY = 0.0
+    var updateMs = 100.0
+    var showZoom = false
+    var extraSpacing = false
+    /// Last map view as "lat,lon,metres".
+    var camera = ""
+    /// The user's own satellite tiles; empty for Apple's.
+    var satelliteUrl = ""
+    var satelliteCredit = ""
+    var updates = UpdateInfo()
     var sensitivity = 1.0
     var deadZone = 0.12
     var confirmStart = false
@@ -40,6 +52,10 @@ struct Settings: Codable, Equatable {
     var onboarded = false
     var selection: Place?
 
+    /// The custom tiles, once they are usable.
+    var tiles: String { Self.validTiles(satelliteUrl) ? satelliteUrl : "" }
+    static func validTiles(_ url: String) -> Bool { url.hasPrefix("https://") && ["{z}", "{x}", "{y}"].allSatisfy(url.contains) }
+
     var palette: Palette { .make(theme, custom: customAccent, amoled: amoled) }
 }
 
@@ -48,7 +64,13 @@ struct SavedPlace: Codable, Identifiable, Equatable {
     var name: String
     var point: GeoPoint
     var note = ""
+    var folder = ""
+    /// A key of `icons`, shared with the Android backup format.
+    var icon = "pin"
     var createdAt = Date()
+
+    static let icons: KeyValuePairs = ["pin": "mappin", "home": "house", "work": "briefcase", "star": "star", "heart": "heart", "flag": "flag"]
+    var symbol: String { Self.icons.first { $0.key == icon }?.value ?? "mappin" }
 }
 
 struct SavedRoute: Codable, Identifiable, Equatable {

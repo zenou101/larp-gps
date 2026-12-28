@@ -95,7 +95,7 @@ private struct SavedPicker: View {
     var body: some View {
         SheetFrame(title: "Saved places") {
             ForEach(app.places) { p in
-                LinkRow(title: p.name, subtitle: p.point.pretty, icon: "mappin") { app.planner.place(p.point, name: p.name, fly: true); dismiss() }
+                LinkRow(title: p.name, subtitle: p.point.pretty, icon: p.symbol) { app.planner.place(p.point, name: p.name, fly: true); dismiss() }
             }
             if app.places.isEmpty { EmptyState(icon: "bookmark", title: "Nothing saved yet", message: "Places you save from the map appear here.") }
         }
@@ -253,9 +253,12 @@ struct ModePicker: View {
         let mode = app.planner.mode
         let common: [TravelMode] = [.drive, .cycle, .walk]
         let shown = all ? TravelMode.allCases.filter { $0 != .area } : common.contains(mode) ? common : common + [mode]
-        Flow {
-            ForEach(shown, id: \.self) { m in Chip(text: m.label, selected: m == mode) { app.planner.choose(m) } }
-            if !all { Chip(text: "More") { all = true }.accessibilityLabel("More travel modes") }
+        VStack(alignment: .leading, spacing: 10) {
+            Flow {
+                ForEach(shown, id: \.self) { m in Chip(text: m.label, selected: m == mode) { app.planner.choose(m) } }
+                if !all { Chip(text: "More") { all = true }.accessibilityLabel("More travel modes") }
+            }
+            if mode == .custom { Toggle("Follow roads", isOn: Binding(get: { app.planner.customRoads }, set: { app.planner.setRoads($0) })) }
         }
     }
 }

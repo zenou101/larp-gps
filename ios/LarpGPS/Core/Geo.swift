@@ -133,29 +133,30 @@ enum SpeedUnit: String, Codable, CaseIterable, Sendable {
     var label: String { switch self { case .kmh: "km/h"; case .mph: "mph"; case .mps: "m/s" } }
     private var factor: Double { switch self { case .kmh: 3.6; case .mph: 2.2369362920544; case .mps: 1 } }
     func fromMps(_ v: Double) -> Double { v * factor }
+    func toMps(_ v: Double) -> Double { v / factor }
     func format(_ mps: Double) -> String { String(format: "%.1f %@", locale: Geo.posix, fromMps(mps), label) }
 }
 
 /// Movement modes. `kmh` is the default speed, `profile` the road network used, if any.
 enum TravelMode: String, Codable, CaseIterable, Sendable {
-    case drive, cycle, walk, run, highway, straight, flight, area
+    case drive, cycle, walk, run, highway, straight, flight, custom, area
 
     var label: String {
         switch self {
         case .drive: "Driving"; case .cycle: "Cycling"; case .walk: "Walking"; case .run: "Running"
-        case .highway: "Highway"; case .straight: "Straight line"; case .flight: "Flight"; case .area: "Area"
+        case .highway: "Highway"; case .straight: "Straight line"; case .flight: "Flight"; case .area: "Area"; case .custom: "Custom"
         }
     }
     var kmh: Double? {
         switch self {
         case .drive: 60; case .cycle: 20; case .walk: 5; case .run: 10; case .highway: 100
-        case .flight: 800; case .area: 5; case .straight: nil
+        case .flight: 800; case .area: 5; case .straight, .custom: nil
         }
     }
     var profile: String? {
         switch self {
         case .drive, .highway: "routed-car"; case .cycle: "routed-bike"; case .walk, .run: "routed-foot"
-        case .straight, .flight, .area: nil
+        case .straight, .flight, .area, .custom: nil
         }
     }
 }

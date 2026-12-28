@@ -6,6 +6,7 @@ struct MapScreen: View {
     @Environment(\.look) private var look
     @State private var details = false
     @State private var styles = false
+    @State private var area = CGSize(width: 360, height: 700)
 
     var body: some View {
         let sim = app.simulator
@@ -32,20 +33,27 @@ struct MapScreen: View {
                     Spacer(minLength: 0)
                 }.padding(.horizontal, 16).frame(minHeight: 48).glass(24)
             }.buttonStyle(.plain).accessibilityHint("Opens search")
+            if app.updateOffered { UpdateCard() }
             HStack {
                 Spacer()
                 VStack(spacing: 8) {
                     GlassButton(icon: "square.3.layers.3d", label: "Map style") { styles = true }
                     GlassButton(icon: "location", label: "Recentre", tint: sim.running && app.follow ? look.accentLight : nil) { Task { await app.recentre() } }
                     // The compass only appears once the map has been rotated.
-                    if abs(app.heading) > 1, abs(app.heading - 360) > 1 { Image(systemName: "location.north.line").rotationEffect(.degrees(-app.heading)).frame(width: 46, height: 46).glass(23).accessibilityLabel("Map is rotated") }
+                    if abs(app.heading) > 1, abs(app.heading - 360) > 1 {
+                        GlassButton(icon: "location.north.line", label: "Reset to north") { app.camera = CameraRequest(kind: .north) }.rotationEffect(.degrees(-app.heading))
+                    }
+                    if app.settings.showZoom {
+                        GlassButton(icon: "plus", label: "Zoom in") { app.camera = CameraRequest(kind: .zoom(0.5)) }
+                        GlassButton(icon: "minus", label: "Zoom out") { app.camera = CameraRequest(kind: .zoom(2)) }
+                    }
                 }
             }
             Spacer(minLength: 0)
             if app.settings.joystick, sim.running {
                 HStack {
                     if app.settings.joystickOnRight { Spacer() }
-                    JoystickView()
+                    MovableJoystick(area: area)
                     if !app.settings.joystickOnRight { Spacer() }
                 }
             }
@@ -53,18 +61,30 @@ struct MapScreen: View {
                 Text("In-app simulation. Other apps keep seeing your real location.").font(.caption).foregroundStyle(look.muted).multilineTextAlignment(.center)
                     .padding(.horizontal, 12).padding(.vertical, 6).glass(14, strong: true)
             }
+            if app.tour > 0 { Tour() }
+            if app.undoOffered, app.canUndo, app.tour == 0 {
+                Pill(text: "Undo pin", icon: "arrow.uturn.backward", wide: false) { app.undoSelection() }
+                    .task(id: pin?.point) {
+                        try? await Task.sleep(for: .seconds(6))
+                        if !Task.isCancelled { app.undoOffered = false }
+                    }
+            }
             // Once the journey has ended, its route can be removed right here.
             if app.planner.hasRoute, !sim.travelling {
                 Pill(text: "Clear route", icon: "trash", kind: .danger, wide: false) { app.planner.remove() }
             } else if !app.planner.hasRoute, let undo = app.planner.restore {
                 Pill(text: "Undo clear route", icon: "arrow.uturn.backward", wide: false, action: undo)
             }
+            if app.settings.mapLook == .satellite, !app.settings.tiles.isEmpty, !app.settings.satelliteCredit.isEmpty {
+                Text(app.settings.satelliteCredit).font(.caption2).foregroundStyle(look.muted).padding(.horizontal, 8).padding(.vertical, 3).glass(8, strong: true)
+            }
             HStack(spacing: 8) {
                 GlassButton(icon: "chevron.up", label: "Location details") { details = true }
                 controls(sim, pin)
             }
         }
-        .frame(maxWidth: 560).padding(.horizontal, 14).padding(.top, 6).padding(.bottom, look.compact ? 76 : 88)
+        .frame(maxWidth: 560).padding(.horizontal, 14).padding(.top, 6).padding(.bottom, (look.compact ? 76 : 88) + (app.settings.extraSpacing ? 18 : 0))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { area = $0 }
         .sheet(isPresented: $details) { DetailsSheet().environment(\.look, look) }
         .sheet(isPresented: $styles) { StyleSheet().environment(\.look, look) }
     }
@@ -106,7 +126,7 @@ struct SheetFrame<Content: View>: View {
                 Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 content
             }.padding(20).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
-        }
+        }.scrollDismissesKeyboard(.interactively)
         .foregroundStyle(look.ink).tint(look.accentLight)
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationCornerRadius(30).presentationBackground(look.surface)
         .preferredColorScheme(look.palette.light ? .light : .dark)
@@ -117,6 +137,7 @@ private struct DetailsSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
+    @State private var saving: SavedPlace?
 
     var body: some View {
         @Bindable var app = app
@@ -130,7 +151,7 @@ private struct DetailsSheet: View {
                 Flow {
                     Pill(text: "Copy", icon: "doc.on.doc", wide: false) { UIPasteboard.general.string = pin.point.pretty; app.toast = "Coordinates copied"; dismiss() }
                     ShareLink(item: "\(pin.name)\n\(pin.point.pretty)") { Label("Share", systemImage: "square.and.arrow.up") }.buttonStyle(PillStyle(wide: false))
-                    Pill(text: "Save", icon: "bookmark", wide: false) { app.save(SavedPlace(name: pin.name, point: pin.point)); app.toast = "Saved to Library"; dismiss() }
+                    Pill(text: "Save", icon: "bookmark", wide: false) { saving = SavedPlace(name: pin.name, point: pin.point) }
                     let extend = app.planner.hasRoute && !app.planner.isTrack && app.planner.mode != .area
                     Pill(text: extend ? "Extend route to here" : "Route to here", icon: Tab.routes.icon, wide: false) {
                         dismiss()
@@ -156,6 +177,7 @@ private struct DetailsSheet: View {
             Text("Movement speed").font(.headline)
             SpeedChoices()
         }
+        .sheet(item: $saving, onDismiss: { dismiss() }) { PlaceEditor(place: $0, isNew: true).environment(\.look, look) }
     }
 }
 
@@ -171,6 +193,7 @@ struct TimerChips: View {
 
 struct SpeedChoices: View {
     @Environment(AppModel.self) private var app
+    @State private var typed = ""
     private let presets: [(String, Double)] = [("Walk", 5), ("Run", 10), ("Cycle", 20), ("Drive", 60), ("Highway", 100)]
     var body: some View {
         @Bindable var app = app
@@ -181,6 +204,10 @@ struct SpeedChoices: View {
             }
         }
         SpeedSlider(title: "Speed", speed: app.settings.speed, unit: unit) { app.setSpeed($0) }
+        Entry(text: $typed, prompt: "Custom speed in \(unit.label)").keyboardType(.decimalPad)
+            .onChange(of: typed) { _, text in
+                if let value = Double(text.replacingOccurrences(of: ",", with: ".")), value > 0, value.isFinite { app.setSpeed(unit.toMps(value)) }
+            }
         Chips(options: SpeedUnit.allCases, selected: unit, label: \.label) { app.settings.unit = $0 }
     }
 }
@@ -202,6 +229,55 @@ private struct StyleSheet: View {
             }
             Text("Maps by Apple. The themed map is dark or light to match your theme; Apple does not allow its colours to be changed further.").font(.footnote).foregroundStyle(look.muted)
         }
+    }
+}
+
+/// The joystick with a handle to put it anywhere in the lower half of the map, and a button to hide it.
+private struct MovableJoystick: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.look) private var look
+    let area: CGSize
+    @State private var from: CGPoint?
+
+    var body: some View {
+        let s = app.settings
+        let room = max(area.width - s.joystickSize - 28, 0)
+        let across: ClosedRange<Double> = s.joystickOnRight ? -room...0 : 0...room
+        let up: ClosedRange<Double> = -max(area.height * 0.4, 1)...0
+        VStack(spacing: 6) {
+            HStack(spacing: 0) {
+                Image(systemName: "line.3.horizontal").foregroundStyle(look.muted).frame(width: 50, height: 40).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { g in
+                        let start = from ?? CGPoint(x: s.joystickX, y: s.joystickY)
+                        from = start
+                        app.settings.joystickX = min(max(start.x + g.translation.width, across.lowerBound), across.upperBound)
+                        app.settings.joystickY = min(max(start.y + g.translation.height, up.lowerBound), up.upperBound)
+                    }.onEnded { _ in from = nil })
+                    .accessibilityLabel("Drag to move the joystick")
+                Button { app.settings.joystick = false } label: { Image(systemName: "xmark").foregroundStyle(look.muted).frame(width: 46, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Hide joystick")
+            }.glass(20)
+            JoystickView()
+        }
+        .offset(x: min(max(s.joystickX, across.lowerBound), across.upperBound), y: min(max(s.joystickY, up.lowerBound), up.upperBound))
+    }
+}
+
+/// Three short hints: choose, start, stop.
+private struct Tour: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.look) private var look
+    private let steps = [("Choose a place", "Tap the map or search. Zoom in to be exact."), ("Start", "Press Start simulation. The bright dot is the simulated position."), ("Stop", "Press Stop to end it. On a route, the first press stops you right where you are.")]
+    var body: some View {
+        let step = steps[min(app.tour, steps.count) - 1]
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(app.tour) of \(steps.count)").font(.caption.weight(.medium)).foregroundStyle(look.accentLight)
+            Text(step.0).font(.headline)
+            Text(step.1).font(.subheadline).foregroundStyle(look.muted)
+            HStack(spacing: 8) {
+                Pill(text: "Skip") { app.tour = 0 }
+                Pill(text: app.tour < steps.count ? "Next" : "Done", kind: .primary) { app.tour = app.tour < steps.count ? app.tour + 1 : 0 }
+            }.padding(.top, 6)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).glass(24, strong: true)
     }
 }
 

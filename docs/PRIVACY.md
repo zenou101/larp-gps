@@ -23,7 +23,7 @@ Offline, you can still enter coordinates and play straight-line or previously sa
 
 ## iPhone app
 
-The iPhone app follows the same rules: no accounts, analytics, advertising, tracking or server. Saved places, routes, simulated history, recent searches and settings stay on the iPhone and are left out of backups. A saved route that uses My location as a point contains that position.
+The iPhone app follows the same rules: no accounts, analytics, advertising, tracking or server. Saved places, folders, routes, schedules, simulated history, recent searches and settings stay on the iPhone and are left out of backups. A saved route that uses My location as a point contains that position. It asks api.github.com for the newest release under the same rules as the Android app, and this can be turned off.
 
 • Apple Maps receives the map areas you view, your searches, and the coordinates of points you tap, to name them.
 • routing.openstreetmap.de receives your route points for road modes, as above.

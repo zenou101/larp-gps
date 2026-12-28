@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum SettingsPage: String, Hashable { case appearance = "Appearance", map = "Map", simulation = "Simulation", joystick = "Joystick", privacy = "Privacy and data", limits = "What iPhone allows", about = "About" }
+private enum SettingsPage: String, Hashable { case appearance = "Appearance", map = "Map", simulation = "Simulation", joystick = "Joystick", privacy = "Privacy and data", limits = "What iPhone allows", help = "Help", diagnostics = "Diagnostics", updates = "Updates", about = "About" }
 
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var app
@@ -15,9 +15,15 @@ struct SettingsScreen: View {
                     link(.simulation, "Speed, timer and confirmation", "play")
                     link(.joystick, app.settings.joystick ? "On the map" : "Off", "dpad")
                 }
+                if app.simulator.running {
+                    Card { LinkRow(title: "End the simulation", subtitle: "Stops everything at once", icon: "stop") { app.simulator.stop() } }
+                }
                 Card {
                     link(.limits, "In-app simulation and the whole phone", "iphone")
                     link(.privacy, nil, "lock.shield")
+                    link(.help, "Tour, Siri and troubleshooting", "questionmark.circle")
+                    link(.diagnostics, nil, "waveform.path.ecg")
+                    link(.updates, app.settings.updates.available(Bundle.main.version) ? "Version \(app.settings.updates.version) is available" : nil, "arrow.down.circle")
                     link(.about, "Version \(Bundle.main.version)", "info.circle")
                 }
             }
@@ -41,6 +47,8 @@ private struct SettingsDetail: View {
     @Environment(\.look) private var look
     let page: SettingsPage
     @State private var clearing = false
+    @State private var importing = false
+    @State private var exporting = false
 
     private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
 
@@ -59,12 +67,22 @@ private struct SettingsDetail: View {
                         toggle("Haptic feedback", nil, $app.settings.haptics)
                         toggle("AMOLED black", "Pure black behind menus on dark themes", $app.settings.amoled)
                         toggle("Compact mode", "Smaller navigation and controls", $app.settings.compact)
+                        toggle("Extra navigation spacing", "Lifts the controls further above the bottom edge", $app.settings.extraSpacing)
                     }
                 }
             case .map:
                 Card {
                     Chips(options: MapLook.allCases, selected: app.settings.mapLook, label: \.label) { app.settings.mapLook = $0 }
-                    Text("Maps by Apple.").font(.footnote).foregroundStyle(look.muted).padding(.top, 10)
+                    toggle("Zoom buttons on map", "Pinch to zoom always works", $app.settings.showZoom).padding(.top, 14)
+                }
+                Card {
+                    Text("Your own satellite source").font(.headline)
+                    Text("Satellite photos come from Apple. A provider of your own can replace them (optional).").font(.footnote).foregroundStyle(look.muted).padding(.vertical, 6)
+                    Entry(text: $app.settings.satelliteUrl, prompt: "https://…/{z}/{x}/{y}.jpg").keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !app.settings.satelliteUrl.isEmpty {
+                        if app.settings.tiles.isEmpty { Text("Needs https and {z}, {x}, {y}.").font(.footnote).foregroundStyle(look.danger).padding(.top, 6) }
+                        Entry(text: $app.settings.satelliteCredit, prompt: "Attribution required by that provider").padding(.top, 8)
+                    }
                 }
             case .simulation:
                 Card {
@@ -76,6 +94,8 @@ private struct SettingsDetail: View {
                         Chips(options: [false, true], selected: app.settings.moveByDefault, label: { $0 ? "Move there" : "Jump there" }) { app.settings.moveByDefault = $0 }
                         Text("Default speed and units")
                         SpeedChoices()
+                        SliderRow(title: "Update interval", shown: "\(Int(app.settings.updateMs)) ms", range: 100...2000,
+                                  value: Binding(get: { app.settings.updateMs }, set: { app.settings.updateMs = ($0 / 100).rounded() * 100 }))
                     }
                 }
             case .joystick:
@@ -83,7 +103,11 @@ private struct SettingsDetail: View {
                     VStack(alignment: .leading, spacing: 14) {
                         toggle("Joystick on the map", "Shown only while a simulation runs", $app.settings.joystick)
                         Text("Position")
-                        Chips(options: [false, true], selected: app.settings.joystickOnRight, label: { $0 ? "Right" : "Left" }) { app.settings.joystickOnRight = $0 }
+                        Chips(options: [false, true], selected: app.settings.joystickOnRight, label: { $0 ? "Right" : "Left" }) {
+                            app.settings.joystickOnRight = $0
+                            app.settings.joystickX = 0; app.settings.joystickY = 0
+                        }
+                        Text("Drag the handle above the joystick to move it.").font(.footnote).foregroundStyle(look.muted)
                         SliderRow(title: "Size", shown: "\(Int(app.settings.joystickSize)) pt", range: 110...220, value: $app.settings.joystickSize)
                         SliderRow(title: "Opacity", shown: percent(app.settings.joystickOpacity), range: 0.3...1, value: $app.settings.joystickOpacity)
                         SliderRow(title: "Sensitivity", shown: percent(app.settings.sensitivity), range: 0.5...2, value: $app.settings.sensitivity)
@@ -96,20 +120,39 @@ private struct SettingsDetail: View {
                 para("Other apps", "They keep seeing your real location. Apple provides no public way for an app to change it, and Larp GPS does not pretend to.")
                 para("The whole phone, for developers", "Xcode on a Mac can simulate a location on a connected iPhone in Developer Mode, or in Simulator. Use Export for Xcode in a route's options to get a file it can play. This needs the computer; the app cannot start it.")
             case .privacy:
-                Card { toggle("Keep history", "Simulated locations only", $app.settings.historyEnabled) }
-                para("Stored on this iPhone", "Saved places, routes, simulated history, recent searches and settings. They are left out of backups. Your real location is never recorded as history. If you use My location in a route you save, that point is saved with it.")
+                Card {
+                    toggle("Keep history", "Simulated locations only", $app.settings.historyEnabled)
+                    LinkRow(title: "Export saved places", subtitle: "The Android app can open the same file") { if app.places.isEmpty { app.toast = "Nothing saved yet" } else { exporting = true } }
+                    LinkRow(title: "Import saved places") { importing = true }
+                }
+                para("Stored on this iPhone", "Saved places, folders, routes, schedules, simulated history, recent searches and settings. They are left out of backups. Your real location is never recorded as history. If you use My location in a route you save, that point is saved with it.")
                 para("Apple Maps", "Apple receives the map areas you view, your searches, and the coordinates of points you tap, to name them.")
                 para("Road routes", "routing.openstreetmap.de receives your route points, including your real position if you choose My location as one. Straight line, flight and area modes send nothing.")
+                para("Update check", "api.github.com is asked for the newest Larp GPS release, at most once a day unless you press Check. No device details or location are included. You can turn it off under Updates.")
+                para("Your own satellite source", "If you set one, that provider receives the map areas you view in Satellite.")
                 para("Nothing else", "No accounts, analytics, advertising, tracking or server of our own.")
                 Pill(text: "Clear local data", icon: "trash", kind: .danger) { clearing = true }
+            case .help:
+                Card {
+                    LinkRow(title: "Take the short tour", subtitle: "Choose, start, stop", icon: "hand.tap") { app.tour = 1; app.tab = .map }
+                    LinkRow(title: "Show the welcome pages again", icon: "arrow.counterclockwise") { app.settings.onboarded = false }
+                }
+                para("Start without opening the app first", "Larp GPS adds Start simulation and Stop simulation to the Shortcuts app and Siri. Put them on your Home Screen or on the Action button. They open Larp GPS and use your last chosen place.")
+                para("The marker stops moving", "iOS pauses the app when you leave it or lock the iPhone. Open Larp GPS again and it carries on from the same spot.")
+                para("Another app shows your real location", "That is expected: on iPhone the simulation works inside Larp GPS only.")
+                para("A schedule did not start", "Schedules arrive as notifications, and the route starts when you tap one. Allow notifications for Larp GPS in iPhone Settings.")
+                para("Roads or search do not load", "Both need the internet. Coordinates, straight lines and saved routes work offline.")
+            case .diagnostics: DiagnosticsPage()
+            case .updates: UpdatesPage()
             case .about:
                 para("Larp GPS \(Bundle.main.version)", "Free. No ads, accounts, purchases or tracking.")
                 para("Credits", "Maps and search: Apple. Road routing: FOSSGIS OSRM. Road data © OpenStreetMap contributors (ODbL), openstreetmap.org/copyright.")
             }
         }
+        .placeFiles(importing: $importing, exporting: $exporting)
         .confirmationDialog("Clear local data?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Clear everything", role: .destructive) { app.clearAll() }
-        } message: { Text("Saved places, routes, history and searches will be removed. This cannot be undone.") }
+        } message: { Text("This stops any simulation. Saved places, folders, routes, schedules, history and searches will be removed. This cannot be undone.") }
     }
 
     private func toggle(_ title: String, _ subtitle: String?, _ value: Binding<Bool>) -> some View {

@@ -18,6 +18,7 @@ struct RoutesScreen: View {
     @State private var export: GPXFile?
     @State private var exportName = "larpgps-route"
     @State private var renaming = false
+    @State private var scheduling = false
     @State private var newName = ""
 
     var body: some View {
@@ -26,10 +27,12 @@ struct RoutesScreen: View {
         Page(title: "Routes") {
             if sim.running, sim.mode == .route || sim.mode == .area { RunningCard() }
             if planner.hasRoute { route(planner) } else { empty(planner) }
+            if !app.schedules.isEmpty { ScheduleList() }
             if planner.hasRoute, planner.needsRoads {
                 Text("Road routes: FOSSGIS OSRM · Data © OpenStreetMap contributors").font(.caption).foregroundStyle(look.muted)
             }
         }
+        .sheet(isPresented: $scheduling) { ScheduleSheet().environment(\.look, look) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [GPXFile.type, .xml]) { result in
             guard case let .success(url) = result else { return }
             Task { await load(url) }
@@ -101,7 +104,9 @@ struct RoutesScreen: View {
             }
             VStack(spacing: 0) {
                 if !area { LinkRow(title: "Reverse", subtitle: "Travel from the destination back to the start", icon: "arrow.up.arrow.down") { planner.reverse() } }
-                if planner.canStart { LinkRow(title: "Save to Library", subtitle: "Keeps the route for later, also offline", icon: "bookmark") { planner.save() } }
+                if planner.canStart { LinkRow(title: "Save to Library", subtitle: "Keeps the route for later, also offline", icon: "bookmark") { planner.save() }
+                    LinkRow(title: "Schedule", subtitle: "Run it at a set time, once or daily", icon: "calendar") { scheduling = true }
+                }
                 LinkRow(title: "Rename", subtitle: planner.title, icon: "pencil") { newName = planner.title; renaming = true }
                 if !area, planner.line.count > 1 {
                     LinkRow(title: "Export as GPX", subtitle: "Saves a file other apps can open", icon: "square.and.arrow.up") {

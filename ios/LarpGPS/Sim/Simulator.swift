@@ -20,6 +20,8 @@ final class Simulator {
     var stick = Stick()
     var deadZone = 0.12
     var sensitivity = 1.0
+    /// Seconds between two steps.
+    @ObservationIgnored var interval = 0.1
 
     /// Called when a session ends, with how long it ran and whether the timer ended it.
     @ObservationIgnored var onEnd: (_ seconds: Double, _ byTimer: Bool) -> Void = { _, _ in }
@@ -103,7 +105,7 @@ final class Simulator {
         loop?.cancel()
         loop = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .seconds(self?.interval ?? 0.1))
                 guard !Task.isCancelled, let self else { return }
                 let now = ContinuousClock.now
                 let dt = (now - self.lastTick) / .seconds(1)

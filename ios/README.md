@@ -48,6 +48,11 @@ commit them.
 
 The optional variable `IOS_EXPORT_METHOD` defaults to `release-testing` (registered devices).
 
+## Update notices
+
+The app asks GitHub for the newest release at most once a day and shows a card on the map. It counts a release as an
+iPhone update only if a file ending in `.ipa` is attached, so an Android-only release does not bother iPhone users.
+
 ## Layout
 
     LarpGPS/Core    geography, movement, GPX
@@ -64,8 +69,9 @@ Folders are synchronised with Xcode: a new file in one of them joins the project
 
 - The simulated position exists only inside this app. Other apps keep the real one.
 - A journey pauses when you leave the app or lock the phone, and carries on from the same spot.
-- Not available on iPhone, unlike Android: schedules, floating joystick over other apps, Quick Settings tile, update
-  check, saved-place folders, full data backup file, custom satellite source.
+- iOS does not allow these Android features: changing the location of the whole phone, a joystick over other apps, a
+  schedule that starts without a tap (you get a notification instead), and a Quick Settings tile (Shortcuts and Siri
+  actions take its place). Apple manages the map cache, so there is no button to clear it.
 - Apple's map can be dark or light but not recoloured, so the "Themed" map is not purple.
 - The map, search and road routes need a connection. Straight lines, areas, coordinates and saved routes do not.
 - Up to 25 points on a road route. The free routing service allows about one request a second.
