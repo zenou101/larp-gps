@@ -6,10 +6,12 @@
 |---|---|---|
 | Automated tests: movement, GPX, engine, link | Windows 10, Python 3.12 | 35 passed, 1 skipped |
 | Certificate fingerprint over a real connection | Same PC | Skipped: Norton replaces certificates of outgoing connections there. Bridge noticed the difference |
+| All automated tests, including the certificate check | GitHub, Windows | 36 passed, none skipped |
+| Packaged program and window test | GitHub, Windows | Passed |
 | Packaged program loads all parts | Same PC | Passed |
 | Packaged window, driven automatically with a pretend iPhone | Same PC | Passed: connect, place, joystick, route, pause, pairing code, themes, reset on closing |
 | Start time of the packaged program's self-check | Same PC, Norton active | 11 to 14 seconds |
-| The iPhone app talking to Bridge | GitHub, iPhone simulator | Not run yet |
+| The iPhone app talking to Bridge | GitHub, iPhone simulator | Passed: pairs and controls a running Bridge, which moves a pretend iPhone |
 | Apple Devices driver | Same PC | Not installed; Bridge reports that correctly |
 
 The automated tests cover, with a pretend iPhone: unplugging during a route and continuing at the same spot, a reset that

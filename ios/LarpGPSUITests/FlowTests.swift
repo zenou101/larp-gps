@@ -129,6 +129,10 @@ final class FlowTests: XCTestCase {
             app.buttons["tab-Settings"].tap()
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", page)).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 60))
+            // The floating tab bar covers the end of the list until it is scrolled, as it does for a person.
+            let bar = app.buttons["tab-Settings"].frame.minY - 10
+            for _ in 0..<4 where row.frame.maxY > bar { app.swipeUp(velocity: .slow) }
+            XCTAssertLessThanOrEqual(row.frame.maxY, bar, "\(page) stays behind the tab bar")
             row.tap()
             XCTAssertTrue(app.buttons[sign].waitForExistence(timeout: 60))
             sleep(1)
