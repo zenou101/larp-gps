@@ -6,7 +6,7 @@ struct RootView: View {
 
     private var look: Look {
         let s = app.settings
-        return Look(palette: s.palette, glow: s.glow, glass: s.glass, motion: s.reducedMotion || reduceMotion ? 0 : s.animation, haptics: s.haptics, compact: s.compact)
+        return Look(palette: s.palette, glow: s.glow, glass: s.glass, motion: s.reducedMotion || reduceMotion ? 0 : s.motion, haptics: s.haptics, compact: s.compact)
     }
 
     var body: some View {

@@ -54,7 +54,7 @@ private struct SettingsDetail: View {
                     VStack(spacing: 14) {
                         SliderRow(title: "Glow intensity", shown: percent(app.settings.glow), range: 0...2, value: $app.settings.glow)
                         SliderRow(title: "Glass transparency", shown: percent(app.settings.glass), value: $app.settings.glass)
-                        SliderRow(title: "Animation intensity", shown: percent(app.settings.animation), value: $app.settings.animation)
+                        SliderRow(title: "Animation intensity", shown: percent(app.settings.motion), value: $app.settings.motion)
                         toggle("Reduced motion", "Also follows the iPhone setting", $app.settings.reducedMotion)
                         toggle("Haptic feedback", nil, $app.settings.haptics)
                         toggle("AMOLED black", "Pure black behind menus on dark themes", $app.settings.amoled)

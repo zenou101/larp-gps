@@ -17,7 +17,7 @@ struct Settings: Codable, Equatable {
     var amoled = true
     var glow = 1.0
     var glass = 0.8
-    var animation = 1.0
+    var motion = 1.0
     var reducedMotion = false
     var haptics = true
     var compact = false
