@@ -64,4 +64,4 @@ and saves screenshots. GitHub Actions does all of this in `bridge.yml`.
 ## Licence
 
 GPL-3.0-or-later (`LICENSE`), because pymobiledevice3 is. It is a separate program: the Android and iPhone apps contain
-none of its code. The download includes the licences of all components. Not affiliated with Apple.
+none of its code and are under the MIT License; see [LICENSING.md](../docs/LICENSING.md). The download includes the licences of all components. Not affiliated with Apple.

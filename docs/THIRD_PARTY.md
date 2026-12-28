@@ -1,11 +1,19 @@
 # Third-party notices
 
+This project's own licences: [LICENSING.md](LICENSING.md). The first table is about the Android app.
+
 | Component | Licence | Source |
 |---|---|---|
-| MapLibre Native for Android | BSD 2-Clause | https://github.com/maplibre/maplibre-native |
+| MapLibre Native for Android 13.8.1 | BSD 2-Clause, and the licences of the components in it | https://github.com/maplibre/maplibre-native |
+| MapLibre Gestures | BSD 2-Clause | https://github.com/maplibre/maplibre-gestures-android |
 | AndroidX, Jetpack Compose, Material 3, Room, DataStore, SplashScreen | Apache 2.0 | https://developer.android.com/jetpack |
-| Kotlin, kotlinx.coroutines | Apache 2.0 | https://github.com/JetBrains/kotlin |
-| Google Play services Location | Android SDK Licence | https://developers.google.com/android |
+| Protocol Buffers (inside DataStore) | BSD 3-Clause | https://github.com/protocolbuffers/protobuf |
+| Kotlin, kotlinx.coroutines, AtomicFU, JetBrains Annotations | Apache 2.0 | https://github.com/JetBrains/kotlin |
+| OkHttp, Okio | Apache 2.0 | https://github.com/square/okhttp |
+| Gson, Guava ListenableFuture | Apache 2.0 | https://github.com/google/gson, https://github.com/google/guava |
+| Timber | Apache 2.0 | https://github.com/JakeWharton/timber |
+| JSpecify | Apache 2.0 | https://github.com/jspecify/jspecify |
+| Google Play services Location, Base, Basement, Tasks | Android Software Development Kit License. Not open source | https://developers.google.com/android |
 | JUnit 4 (tests only) | EPL 1.0 | https://junit.org/junit4 |
 | Robolectric (tests only) | MIT | https://robolectric.org |
 
@@ -19,12 +27,14 @@
 - iPhone app: maps, search and place names by Apple Maps (MapKit), road routes by FOSSGIS OSRM. It contains no third-party code.
 - Larp GPS Bridge (`bridge/`) is a separate program under GPL-3.0-or-later, because it contains pymobiledevice3. It also uses pywebview (BSD), segno (BSD), defusedxml (PSF), cryptography (Apache 2.0 or BSD) and MapLibre GL JS (BSD). Its download lists every component and licence.
 
-Full Apache 2.0 text: https://www.apache.org/licenses/LICENSE-2.0
+## Full texts
 
-## MapLibre Native (BSD 2-Clause)
+The Android app contains the complete, unchanged texts and shows them under Settings › About › Software licences:
 
-Copyright (c) MapLibre contributors and Mapbox. Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that redistributions retain the above copyright notice, this list of conditions and
-the following disclaimer (in source, or in documentation for binary forms). THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT
-HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DAMAGES ARISING FROM THE USE OF THIS SOFTWARE.
+- [MapLibre Native and its components](../app/src/main/assets/licenses/maplibre-native.txt)
+- [MapLibre Gestures](../app/src/main/assets/licenses/maplibre-gestures.txt)
+- [Protocol Buffers](../app/src/main/assets/licenses/protobuf.txt)
+- [Apache License 2.0](../app/src/main/assets/licenses/apache-2.0.txt)
+- Android Software Development Kit License: https://developer.android.com/studio/terms
+
+Bridge's download contains `THIRD_PARTY_LICENSES.txt`, which `bridge/build.py` collects from the packages it was built with.

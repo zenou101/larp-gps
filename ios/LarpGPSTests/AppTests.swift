@@ -23,6 +23,12 @@ final class AppTests: XCTestCase {
         XCTFail("Timed out: \(why)")
     }
 
+    func testTheLicenceIsPartOfTheApp() {
+        XCTAssertTrue(Project.licence.contains("Permission is hereby granted, free of charge"))
+        XCTAssertTrue(Project.licence.contains("Copyright (c) 2026"))
+        for address in [Project.source, Project.bug, Project.idea, Project.contribute] { XCTAssertEqual(URL(string: address)?.host, "github.com") }
+    }
+
     func testGuidedFlowRunsARouteAndTouchesNothingBefore() {
         let app = make(), p = app.planner
         let pin = Place(point: GeoPoint(lat: 9, lon: 9), name: "Pin")

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/zenou101/larp-gps/security/policy
+    about: Please do not describe it in a public issue.
+  - name: Setup help and known limitations
+    url: https://github.com/zenou101/larp-gps#readme
+    about: Look here first. The app also has guides under Settings.

@@ -214,7 +214,8 @@ function morePage() {
     <div class="card"><h2>If the location stays wrong</h2><p>Reset asks iOS for the real location. If the iPhone cannot be reached, restarting it does the same.</p><button data-do="reset">Reset iPhone location</button></div>
     <div class="card"><h2>Diagnostics</h2><p>Contains versions and connection steps. No location, address or device number.</p><button data-do="diagnostics">Copy diagnostics</button></div>
     <div class="card"><h2>Privacy</h2><p>No account, tracking or history. Map areas go to openfreemap.org, searches to photon.komoot.io, and route stops to routing.openstreetmap.de. The first connection gets developer files from GitHub and has them signed by Apple.</p></div>
-    <p class="small">Larp GPS Bridge ${esc(boot.version)} is free software under the GPL, version 3 or later. It uses pymobiledevice3. Not affiliated with Apple.</p><button class="link" data-do="source">Source code and licences</button>`;
+    <div class="card"><h2>About and open source</h2>${[["source", "View source code"], ["licence", "Software licences"], ["thirdparty", "Third-party acknowledgements"], ["bug", "Report an issue"], ["idea", "Suggest a feature"], ["contribute", "Contribute on GitHub"], ["privacy", "Privacy policy"]].map(([k, t]) => `<button class="link" data-do="web" data-v="${k}">${t}</button>`).join("")}</div>
+    <p class="small">Larp GPS Bridge ${esc(boot.version)} is free software under the GNU GPL, version 3 or later, and comes without any warranty. It uses pymobiledevice3. Not affiliated with Apple.</p>`;
 }
 const TABS = [["phone", "phone", "iPhone"], ["move", "pin", "Move"], ["link", "link", "Phone control"], ["more", "gear", "Settings"]];
 let lastHtml = "", lastTabs = "";
@@ -299,7 +300,7 @@ const DO = {
   "go-move": () => show("move"), "go-phone": () => show("phone"),
   connect: () => connect(false), "connect-wifi": () => connect(true),
   disconnect: () => call("disconnect"),
-  store: () => call("store"), source: () => call("open_link", "source"),
+  store: () => call("store"), web: e => call("open_link", e.dataset.v),
   devmode: async () => { if ((await call("developer_mode")).ok) toast("The switch is now in Settings › Privacy & Security on the iPhone."); },
   wifi: async () => { toast("Setting up Wi-Fi. Keep the iPhone unlocked."); if ((await call("allow_wireless")).ok) toast("Wi-Fi is set up."); },
   "forget-wifi": () => call("forget_wireless"),

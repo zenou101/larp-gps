@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum SettingsPage: String, Hashable { case appearance = "Appearance", map = "Map", simulation = "Simulation", joystick = "Joystick", privacy = "Privacy and data", bridge = "Whole iPhone", limits = "What iPhone allows", help = "Help", diagnostics = "Diagnostics", updates = "Updates", about = "About" }
+private enum SettingsPage: String, Hashable { case appearance = "Appearance", map = "Map", simulation = "Simulation", joystick = "Joystick", privacy = "Privacy and data", bridge = "Whole iPhone", limits = "What iPhone allows", help = "Help", diagnostics = "Diagnostics", updates = "Updates", about = "About", licences = "Software licences", credits = "Third-party acknowledgements" }
 
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var app
@@ -46,6 +46,7 @@ extension Bundle { var version: String { infoDictionary?["CFBundleShortVersionSt
 private struct SettingsDetail: View {
     @Environment(AppModel.self) private var app
     @Environment(\.look) private var look
+    @Environment(\.openURL) private var openURL
     let page: SettingsPage
     @State private var clearing = false
     @State private var importing = false
@@ -149,13 +150,37 @@ private struct SettingsDetail: View {
             case .updates: UpdatesPage()
             case .about:
                 para("Larp GPS \(Bundle.main.version)", "Free. No ads, accounts, purchases or tracking.")
-                para("Credits", "Maps and search: Apple. Road routing: FOSSGIS OSRM. Road data © OpenStreetMap contributors (ODbL), openstreetmap.org/copyright.")
+                Card {
+                    Text("Open source").font(.headline).padding(.bottom, 4)
+                    web("View source code", "On GitHub", Project.source)
+                    inside("Software licences", .licences)
+                    inside("Third-party acknowledgements", .credits)
+                    web("Report an issue", "On GitHub, needs an account there", Project.bug)
+                    web("Suggest a feature", "On GitHub, needs an account there", Project.idea)
+                    web("Contribute on GitHub", nil, Project.contribute)
+                    inside("Privacy policy", .privacy)
+                }
+            case .licences:
+                para("Larp GPS for iPhone", Project.licence)
+                para("Libraries", "This app contains no third-party code. Larp GPS Bridge, the separate Windows program, is under the GNU GPL, version 3 or later.")
+            case .credits:
+                para("Maps and search", "Apple Maps (MapKit).")
+                para("Road routes", "OSRM on FOSSGIS servers. Road data © OpenStreetMap contributors (ODbL), openstreetmap.org/copyright.")
+                para("Icons and typeface", "SF Symbols and San Francisco, supplied by iOS.")
             }
         }
         .placeFiles(importing: $importing, exporting: $exporting)
         .confirmationDialog("Clear local data?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Clear everything", role: .destructive) { app.clearAll() }
         } message: { Text("This stops any simulation. Saved places, folders, routes, schedules, history and searches will be removed. This cannot be undone.") }
+    }
+
+    private func web(_ title: String, _ subtitle: String?, _ address: String) -> some View {
+        LinkRow(title: title, subtitle: subtitle) { if let url = URL(string: address) { openURL(url) } }
+    }
+
+    private func inside(_ title: String, _ target: SettingsPage) -> some View {
+        NavigationLink(value: target) { RowLabel(title: title) }.buttonStyle(.plain)
     }
 
     private func toggle(_ title: String, _ subtitle: String?, _ value: Binding<Bool>) -> some View {

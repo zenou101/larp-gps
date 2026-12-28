@@ -1,5 +1,13 @@
 # Changelog
 
+The project and the Android app. The iPhone app has [its own list](ios/CHANGELOG.md).
+
+## Not released
+
+- Larp GPS is now open source: the Android and iPhone apps under the MIT License. Bridge stays under GPL-3.0-or-later.
+- Settings › About has an Open source section: source code, licences, acknowledgements, reporting, contributing and the privacy policy. The complete licence texts are in the app and open without a connection. Bridge and the iPhone app have the same section.
+- New guides for building every part and for contributing, forms for bugs and ideas, and an automatic Android build.
+
 ## 1.3.0
 
 Installs over 1.2.0 and older and keeps saved places, routes, history and settings.
