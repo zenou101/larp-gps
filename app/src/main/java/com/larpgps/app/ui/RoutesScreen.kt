@@ -2,16 +2,25 @@ package com.larpgps.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -20,7 +29,6 @@ import com.larpgps.app.core.*
 import com.larpgps.app.sim.Mode
 import com.larpgps.app.sim.Scheduler
 import com.larpgps.app.sim.Status
-import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -38,7 +46,7 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
     val routes by vm.routes.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
     var daily by remember { mutableStateOf<Boolean?>(null) }
     var exact by remember { mutableStateOf(Scheduler.canExact(context)) }
     LifecycleResumeEffect(Unit) { exact = Scheduler.canExact(context); onPauseOrDispose {} }
@@ -48,20 +56,11 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
     val mode = vm.travelMode
     val area = mode == TravelMode.AREA
     val running = sim.running && (sim.mode == Mode.ROUTE || sim.mode == Mode.AREA)
-    val center = vm.areaCenter
-    val when_ = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    val pattern = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    val pickGpx = { import.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream")) }
 
-    val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = bottom), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Header("Routes") {
-                // Jumps to the schedule manager at the end of the list.
-                Chip(if (schedules.isEmpty()) "Schedules" else "Schedules · ${schedules.count { it.enabled }}", false) {
-                    scope.launch { list.animateScrollToItem((list.layoutInfo.totalItemsCount - schedules.size - 2).coerceAtLeast(0)) }
-                }
-            }
-        }
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = bottom), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Header("Routes") }
 
         if (running) item {
             Card {
@@ -74,7 +73,6 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
                     Row(Modifier.padding(top = 8.dp)) {
                         Stat("Speed", unit.format(sim.fix?.speed ?: 0.0))
                         Stat("Time left", formatDuration(((sim.routeLength - travelled).coerceAtLeast(0.0) / sim.speedMps).toLong()))
-                        Stat("Progress", "${(fraction * 100).toInt()}%")
                     }
                 } else {
                     Text("Moving inside the area · ${unit.format(sim.fix?.speed ?: 0.0)}", color = Muted)
@@ -86,125 +84,107 @@ fun RoutesScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, onStart
             }
         }
 
-        item { ChipRow(TravelMode.entries.toList(), mode, { it.label }) { vm.chooseMode(it) } }
-
-        if (vm.stops.size > 30) item {
-            Card {
-                Text("${vm.stops.size} track points", style = MaterialTheme.typography.titleSmall)
-                Text("Large tracks are not listed point by point. Preview them on the map.", color = Muted, style = MaterialTheme.typography.bodySmall)
-            }
-        } else if (!area) itemsIndexed(vm.stops) { i, stop ->
-            fun swap(other: Int) = vm.updateStops(vm.stops.toMutableList().also { it[i] = it[other].also { _ -> it[other] = it[i] } })
-            Card {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (i == 0) "A" else if (i == vm.stops.lastIndex) "B" else "$i", color = AccentLight, style = MaterialTheme.typography.titleMedium)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(stop.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (i == 0) "Start" else if (i == vm.stops.lastIndex) "Destination" else "Waypoint", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    IconButton({ swap(i - 1) }, enabled = i > 0) { Icon(Icons.Up, "Move point up", Modifier.size(18.dp)) }
-                    IconButton({ swap(i + 1) }, enabled = i < vm.stops.lastIndex) { Icon(Icons.Down, "Move point down", Modifier.size(18.dp)) }
-                    IconButton({ vm.updateStops(vm.stops.filterIndexed { n, _ -> n != i }) }) { Icon(Icons.Close, "Remove point", Modifier.size(18.dp), Muted) }
-                }
-            }
-        }
-
-        if (area) item {
-            Card {
-                Text(if (center == null) "Choose the centre of the area" else "Centre: ${vm.areaName}", style = MaterialTheme.typography.titleSmall)
-                SliderRow("Radius", settings.areaRadius, 50f..5000f, formatDistance(settings.areaRadius.toDouble(), unit)) { v -> vm.update { it.copy(areaRadius = v) } }
-            }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(if (area) "Search centre" else if (vm.stops.isEmpty()) "Add start" else if (vm.stops.size == 1) "Add destination" else "Add waypoint",
-                    Modifier.weight(1f), Icons.Plus) { vm.searchTarget = SearchTarget.ROUTE_STOP }
-                Pill("Use map pin", Modifier.weight(1f), Icons.Pin, enabled = settings.selection != null) {
-                    settings.selection?.let { vm.addStop(it.point, it.name) }
-                }
-            }
-        }
-
-        vm.routeError?.let { error ->
+        if (!vm.hasRoute) {
+            vm.restoreRoute?.let { undo -> item { Pill("Undo clear route", Modifier.fillMaxWidth(), Icons.Undo, onClick = undo) } }
             item {
-                Banner(error, action = if (vm.needsRoads) "Retry" else null, onAction = { vm.requestRoad() }, onDismiss = { vm.routeError = null })
-                if (vm.needsRoads) TextButton({ vm.chooseMode(TravelMode.STRAIGHT) }) { Text("Use a straight line instead", color = AccentLight) }
-            }
-        }
-        if (vm.routing) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Line) }
-
-        item {
-            Card {
-                Text(vm.routeName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(when {
-                    area -> "Random movement within the radius"
-                    vm.roadActive -> "Follows roads and paths"
-                    vm.needsRoads -> "Road route appears once two points are set"
-                    mode == TravelMode.FLIGHT -> "Great-circle flight path with climb and descent"
-                    else -> "Straight lines between points (not roads)"
-                }, color = if (vm.roadActive) Success else Muted, style = MaterialTheme.typography.bodySmall)
-                if (!area) Row(Modifier.padding(top = 10.dp)) {
-                    Stat("Distance", formatDistance(vm.routeLength, unit))
-                    Stat("Travel time", formatDuration((vm.routeLength / vm.routeSpeed).toLong()))
-                }
-                SliderRow("Speed", speedToSlider(vm.routeSpeed), 0f..1f, unit.format(vm.routeSpeed)) { vm.changeRouteSpeed(sliderToSpeed(it)) }
-                if (mode == TravelMode.CUSTOM) ToggleRow("Follow roads", vm.customRoads) { vm.setRoads(it) }
-                if (!area) ChipRow(RouteEnd.entries.toList(), settings.routeEnd, { it.label }) { end -> vm.update { it.copy(routeEnd = end) } }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(if (running) "Restart" else "Start", Modifier.fillMaxWidth(), Icons.Play, Kind.PRIMARY, enabled = vm.canStartRoute, onClick = onStart)
-                Row(Modifier.fillMaxWidth().panel().padding(horizontal = 4.dp)) {
-                    IconAction(Icons.Map, "Preview", Modifier.weight(1f), if (area) center != null else vm.stops.isNotEmpty()) { vm.preview() }
-                    IconAction(Icons.Swap, "Reverse", Modifier.weight(1f), !area && vm.stops.size >= 2) { vm.reverseRoute() }
-                    IconAction(Icons.Bookmark, "Save", Modifier.weight(1f), vm.canStartRoute) { vm.saveRoute() }
-                    IconAction(Icons.Calendar, "Schedule", Modifier.weight(1f), vm.canStartRoute) { scheduling = true }
-                    IconAction(Icons.More, "More", Modifier.weight(1f)) { more = true }
+                Card {
+                    Icon(Icons.Route, null, Modifier.padding(top = 4.dp).size(30.dp), AccentLight)
+                    Text("Plan a route", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleLarge)
+                    Text("Pick where it begins, then where it ends. The road between them is worked out for you.",
+                        Modifier.padding(top = 4.dp, bottom = 16.dp), color = Muted)
+                    Pill("Choose starting location", Modifier.fillMaxWidth().heightIn(min = 56.dp), Icons.Pin, Kind.PRIMARY) { vm.newRoute() }
                 }
             }
-        }
-
-        item { Text("Schedules", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
-        if (schedules.isEmpty()) item { Text("Nothing scheduled. Set up a route and tap Schedule.", color = Muted, style = MaterialTheme.typography.bodySmall) }
-        if (!exact && schedules.isNotEmpty()) item {
-            Banner("Exact alarms are off, so schedules may run several minutes late.", color = AccentLight, action = "Allow exact timing",
-                onAction = { Device.exactAlarmSettings(context) })
-        }
-        items(schedules) { s ->
-            Card {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(routes.firstOrNull { it.id == s.routeId }?.name ?: "Deleted route", style = MaterialTheme.typography.titleSmall)
-                        Text((if (s.daily) "Daily · next " else "Once · ") + when_.format(Date(s.at)), color = Muted, style = MaterialTheme.typography.bodySmall)
-                        if (s.lastResult.isNotEmpty()) Text(s.lastResult, color = Muted, style = MaterialTheme.typography.bodySmall)
+            item {
+                Section("Other ways to begin") {
+                    if (routes.isNotEmpty()) LinkRow("Saved routes", if (routes.size == 1) "1 route in your Library" else "${routes.size} routes in your Library", Icons.Bookmark) { vm.libraryTab = LibraryTab.ROUTES; vm.tab = Tab.LIBRARY }
+                    LinkRow("Wander inside an area", "Moves at random around a point you choose", Icons.Locate) { vm.newArea() }
+                    LinkRow("Import a GPX file", "Plays a recorded track", Icons.Update) { pickGpx() }
+                }
+            }
+        } else {
+            item {
+                Card {
+                    if (!vm.isTrack && vm.routeName.isNotBlank()) Text(vm.routeName, Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    RoutePoints(vm, reorder = true)
+                    Spacer(Modifier.height(10.dp))
+                    RouteFacts(vm, unit)
+                    Pill(if (running) "Restart route" else if (area) "Start moving in this area" else "Start route", Modifier.padding(top = 14.dp).fillMaxWidth(), Icons.Play, Kind.PRIMARY, enabled = vm.canStartRoute, onClick = onStart)
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("View on map", Modifier.weight(1f), Icons.Map) { vm.viewRoute() }
+                        Pill("New route", Modifier.weight(1f), Icons.Plus) { vm.newRoute() }
                     }
-                    Switch(s.enabled, { vm.setScheduleEnabled(s, it) })
-                    IconButton({ vm.deleteSchedule(s) }) { Icon(Icons.Trash, "Delete schedule", Modifier.size(19.dp), Muted) }
+                    Pill("Clear route", Modifier.padding(top = 8.dp).fillMaxWidth(), Icons.Trash, Kind.DANGER) { vm.removeRoute() }
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().panel()) {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (more) "Hide options" else "Show options") { more = !more }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Sliders, null, Modifier.size(20.dp), AccentLight)
+                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                            Text("Route options", style = MaterialTheme.typography.bodyLarge)
+                            Text("${mode.label} · ${unit.format(vm.routeSpeed)}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(if (more) Icons.Up else Icons.Down, null, Modifier.size(16.dp), Muted)
+                    }
+                    val motion = LocalLook.current.motion
+                    AnimatedVisibility(more, enter = fadeIn(tween((200 * motion).toInt())) + expandVertically(tween((240 * motion).toInt())),
+                        exit = fadeOut(tween((120 * motion).toInt())) + shrinkVertically(tween((200 * motion).toInt()))) {
+                        Column(Modifier.padding(bottom = 8.dp)) {
+                            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (area) RadiusRow(vm, settings) else ModePicker(vm)
+                                RouteSpeed(vm, unit)
+                                if (!area) {
+                                    Text("At the destination", style = MaterialTheme.typography.bodyLarge)
+                                    ChipRow(RouteEnd.entries.toList(), settings.routeEnd, { it.label }) { end -> vm.update { it.copy(routeEnd = end) } }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                            }
+                            if (!area) LinkRow("Reverse", "Travel from the destination back to the start", Icons.Swap) { vm.reverseRoute() }
+                            if (vm.canStartRoute) {
+                                LinkRow("Save to Library", "Keeps the route for later, also offline", Icons.Bookmark) { vm.saveRoute() }
+                                LinkRow("Schedule", "Run it at a set time, once or daily", Icons.Calendar) { scheduling = true }
+                            }
+                            LinkRow("Rename", vm.routeTitle, Icons.Edit) { naming = true }
+                            if (!area) LinkRow("Export as GPX", "Saves a file other apps can open", Icons.Share) { export.launch("larpgps-route.gpx") }
+                            LinkRow("Import a GPX file", "Replaces this route", Icons.Update) { pickGpx() }
+                        }
+                    }
                 }
             }
         }
-        item {
-            Text(if (android.os.Build.VERSION.SDK_INT >= 34) "On this Android version a schedule sends a notification; tap it to start."
-                else "Schedules start automatically when Android allows it, otherwise you get a notification.",
-                color = Muted, style = MaterialTheme.typography.bodySmall)
-            Text("Road routes: FOSSGIS OSRM · Data © OpenStreetMap contributors · openstreetmap.org/fixthemap",
-                Modifier.padding(top = 8.dp), color = Muted, style = MaterialTheme.typography.labelSmall)
-        }
-    }
-    if (naming) TextPrompt("Route name", "Name", vm.routeName, { naming = false }) { vm.routeName = it }
-    if (more) Sheet({ more = false }) {
-        Column(Modifier.padding(horizontal = 8.dp).navigationBarsPadding().padding(bottom = 12.dp)) {
-            LinkRow("Rename route", vm.routeName, Icons.Edit) { more = false; naming = true }
-            LinkRow("Import GPX", "Replaces the route on screen", Icons.Update) {
-                more = false; import.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream"))
+
+        if (schedules.isNotEmpty()) {
+            item { Text("Schedules", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
+            if (!exact) item {
+                Banner("Exact alarms are off, so schedules may run several minutes late.", color = AccentLight, action = "Allow exact timing",
+                    onAction = { Device.exactAlarmSettings(context) })
             }
-            if (!area && vm.stops.isNotEmpty()) LinkRow("Export GPX", icon = Icons.Share) { more = false; export.launch("larpgps-route.gpx") }
-            if (vm.stops.isNotEmpty()) LinkRow("Clear route", icon = Icons.Trash) { more = false; vm.updateStops(emptyList()); vm.routeError = null }
+            items(schedules, key = { it.id }) { s ->
+                val name = routes.firstOrNull { it.id == s.routeId }?.name ?: "Deleted route"
+                Card {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.titleSmall)
+                            Text((if (s.daily) "Daily · next " else "Once · ") + pattern.format(Date(s.at)), color = Muted, style = MaterialTheme.typography.bodySmall)
+                            if (s.lastResult.isNotEmpty()) Text(s.lastResult, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(s.enabled, { vm.setScheduleEnabled(s, it) }, Modifier.semantics { contentDescription = "Schedule for $name" })
+                        IconButton({ vm.deleteSchedule(s) }) { Icon(Icons.Trash, "Delete schedule for $name", Modifier.size(19.dp), Muted) }
+                    }
+                }
+            }
+            item {
+                Text(if (android.os.Build.VERSION.SDK_INT >= 34) "On this Android version a schedule sends a notification; tap it to start."
+                    else "Schedules start automatically when Android allows it, otherwise you get a notification.",
+                    color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (vm.hasRoute && vm.needsRoads) item {
+            Text("Road routes: FOSSGIS OSRM · Data © OpenStreetMap contributors · openstreetmap.org/fixthemap", color = Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
+    if (naming) TextPrompt("Route name", "Name", vm.routeTitle, { naming = false }) { vm.routeName = it }
     daily?.let { d -> WhenPicker({ daily = null }) { at -> daily = null; vm.schedule(at, d) } }
     if (scheduling) AlertDialog(
         onDismissRequest = { scheduling = false },
@@ -244,13 +224,5 @@ private fun WhenPicker(onDismiss: () -> Unit, onPicked: (Long) -> Unit) {
         AlertDialog(onDismiss, title = { Text("Start time") }, text = { TimePicker(time) },
             confirmButton = { TextButton({ onPicked(picked.atTime(time.hour, time.minute).atZone(zone).toInstant().toEpochMilli()) }) { Text("Schedule") } },
             dismissButton = { TextButton(onDismiss) { Text("Cancel", color = Muted) } })
-    }
-}
-
-@Composable
-private fun RowScope.Stat(label: String, value: String) {
-    Column(Modifier.weight(1f)) {
-        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
-        Text(value, style = MaterialTheme.typography.titleMedium.merge(Numeric))
     }
 }

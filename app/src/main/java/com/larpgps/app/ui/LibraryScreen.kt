@@ -54,7 +54,7 @@ private fun SavedRoutes(vm: MainViewModel, bottom: Dp, onPlay: (SavedRoute) -> U
                 }
             }
         }
-        if (routes.isEmpty()) item { EmptyState(Icons.Route, "No saved routes", "Build one in Routes and tap Save.") }
+        if (routes.isEmpty()) item { EmptyState(Icons.Route, "No saved routes", "Plan a route, then save it from its options.", action = "Plan a route") { vm.newRoute() } }
     }
     deleting?.let { r -> Confirm("Delete route?", "“${r.name}” and its schedules will be removed. This cannot be undone.", "Delete", { deleting = null }) { vm.deleteRoute(r) } }
 }

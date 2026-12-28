@@ -178,7 +178,7 @@ private fun MapPage(vm: MainViewModel, s: Settings) {
         ToggleRow("Zoom buttons on map", s.showZoom, "Pinch to zoom always works") { v -> vm.update { it.copy(showZoom = v) } }
         ChipRow(MapStyle.entries.toList(), s.mapStyle, { if (it == MapStyle.DARK) "Themed" else it.label }, Modifier.padding(16.dp, 8.dp)) { v -> vm.update { it.copy(mapStyle = v) } }
         Column(Modifier.padding(16.dp, 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Custom satellite provider (optional)", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text("Satellite photos from the free source show about 10 m per pixel, so the street map takes over when you zoom in close. A provider of your own can go closer (optional).", color = Muted, style = MaterialTheme.typography.bodySmall)
             var url by remember { mutableStateOf(s.satelliteUrl) }
             Field(url, { url = it.trim(); if (url.isEmpty() || validTileTemplate(url)) vm.update { c -> c.copy(satelliteUrl = url) } }, "https://…/{z}/{x}/{y}.jpg")
             if (url.isNotEmpty() && !validTileTemplate(url)) Text("Needs https and {z}, {x}, {y}.", color = Danger, style = MaterialTheme.typography.bodySmall)

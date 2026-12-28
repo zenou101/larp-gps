@@ -114,6 +114,12 @@ class RoutePath(val points: List<GeoPoint>) {
 
     val length: Double get() = cumulative.last()
 
+    /** The part of the path travelled after [metres], used to draw a route growing from its start. */
+    fun upTo(metres: Double): List<GeoPoint> {
+        val d = metres.coerceIn(0.0, length)
+        return points.filterIndexed { i, _ -> cumulative[i] < d || i == 0 } + sample(d).first
+    }
+
     /** Position and heading after [metres] along the path, clamped to both ends. */
     fun sample(metres: Double): Pair<GeoPoint, Double> {
         val d = metres.coerceIn(0.0, length)

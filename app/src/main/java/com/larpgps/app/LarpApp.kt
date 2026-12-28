@@ -7,6 +7,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.location.LocationManagerCompat
 import androidx.room.Room
 import com.larpgps.app.core.GeoPoint
 import com.larpgps.app.data.ErrorLog
@@ -106,6 +107,26 @@ open class LarpApp : Application() {
                     }
                 }
         }
+    }
+
+    /** A fresh real position for "My location", or the simulated one while a session runs. */
+    @SuppressLint("MissingPermission")
+    suspend fun currentLocation(): GeoPoint? {
+        simulator.state.value.let { if (it.running) return it.fix?.point }
+        if (!AndroidMockSink.hasFineLocation(this)) return null
+        val manager = getSystemService(LocationManager::class.java)
+        val provider = listOfNotNull(if (Build.VERSION.SDK_INT >= 31) LocationManager.FUSED_PROVIDER else null, LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            .firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) } ?: return lastRealLocation()
+        val fresh = kotlinx.coroutines.withTimeoutOrNull(8000) {
+            kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { waiting ->
+                val signal = android.os.CancellationSignal()
+                waiting.invokeOnCancellation { signal.cancel() }
+                try {
+                    LocationManagerCompat.getCurrentLocation(manager, provider, signal, mainExecutor) { if (waiting.isActive) waiting.resumeWith(Result.success(it)) }
+                } catch (e: Exception) { if (waiting.isActive) waiting.resumeWith(Result.success(null)) }
+            }
+        }
+        return fresh?.let { GeoPoint(it.latitude, it.longitude) } ?: lastRealLocation()
     }
 
     /** The device's last real fix, or null while simulating or without permission. */

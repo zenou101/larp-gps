@@ -26,11 +26,19 @@ fun SearchScreen(vm: MainViewModel) {
     fun close() { vm.searchTarget = null; vm.search("") }
     BackHandler { close() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // Kept while the screen fades out, when the target is already gone.
+    val title = remember {
+        when (vm.searchTarget) {
+            SearchTarget.ROUTE_COORDINATES -> "Enter coordinates"
+            SearchTarget.ROUTE_POINT -> when (vm.plan) { PlanStep.START -> "Find a start"; PlanStep.STOP -> "Find a stop"; PlanStep.CENTER -> "Find a centre"; else -> "Find a destination" }
+            else -> "Search"
+        }
+    }
     val coordinates = CoordinateParser.parse(vm.query)
 
     Column(Modifier.fillMaxSize().ambient().clickable(interactionSource = null, indication = null) {}.systemBarsPadding().imePadding().padding(horizontal = 16.dp)) {
-        Header(if (vm.searchTarget == SearchTarget.ROUTE_STOP) "Add route point" else "Search", onBack = ::close)
-        Field(vm.query, { vm.search(it) }, "City, address, landmark or lat, lon", Modifier.focusRequester(focus), Icons.Search,
+        Header(title, onBack = ::close)
+        Field(vm.query, { vm.search(it) }, if (vm.searchTarget == SearchTarget.ROUTE_COORDINATES) "Latitude, longitude" else "City, address, landmark or lat, lon", Modifier.focusRequester(focus), Icons.Search,
             onDone = { vm.search(vm.query, immediate = true) })
         val context = androidx.compose.ui.platform.LocalContext.current
         Row(Modifier.padding(top = 8.dp)) {
@@ -72,8 +80,8 @@ fun SearchScreen(vm: MainViewModel) {
                 if (recent.isEmpty() && favorites.isEmpty()) item {
                     EmptyState(Icons.Search, "Search anywhere", "Place search needs a connection. Coordinates work offline.")
                 }
-            } else if (vm.query.trim().length < 3 && coordinates == null) item {
-                Text("Type at least 3 characters.", Modifier.padding(12.dp), color = Muted)
+            } else if (coordinates == null && (vm.query.trim().length < 3 || vm.searchTarget == SearchTarget.ROUTE_COORDINATES)) item {
+                Text(if (vm.searchTarget == SearchTarget.ROUTE_COORDINATES) "Example: 48.8584, 2.2945" else "Type at least 3 characters.", Modifier.padding(12.dp), color = Muted)
             }
             item { Text("Search: Photon by komoot · Data © OpenStreetMap contributors", Modifier.padding(12.dp), color = Muted, style = MaterialTheme.typography.labelSmall) }
         }

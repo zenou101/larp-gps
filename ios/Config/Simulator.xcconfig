@@ -1,0 +1,9 @@
+// iOS Simulator: tests, screenshots and cloud simulators such as Run Cloud and Revyl. Needs no Apple account.
+#include "Shared.xcconfig"
+SUPPORTED_PLATFORMS = iphonesimulator
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+SWIFT_OPTIMIZATION_LEVEL = -Onone
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG
+ENABLE_TESTABILITY = YES
+DEBUG_INFORMATION_FORMAT = dwarf

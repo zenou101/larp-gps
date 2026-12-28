@@ -21,13 +21,21 @@ import java.util.Locale
 
 enum class Tab(val label: String) { MAP("Map"), ROUTES("Routes"), LIBRARY("Library"), SETTINGS("Settings") }
 
-enum class SearchTarget { SELECT, ROUTE_STOP }
+enum class SearchTarget { SELECT, ROUTE_POINT, ROUTE_COORDINATES }
+
+/** Pages of the guided route flow. */
+enum class PlanStep(val heading: String, val confirm: String, val hint: String) {
+    START("Choose your starting location", "Confirm starting location", "Tap the map where the route should begin."),
+    DESTINATION("Where do you want to go?", "Confirm destination", "Tap the map where the route should end."),
+    STOP("Add a stop on the way", "Confirm stop", "Tap the map where the route should pass."),
+    CENTER("Choose the centre of the area", "Confirm centre", "Tap the map to set the middle of the area."),
+    PREVIEW("Your route", "Start route", ""),
+}
 
 data class Stop(val point: GeoPoint, val name: String)
 
 sealed interface CameraRequest {
     data class To(val point: GeoPoint, val zoom: Double? = null) : CameraRequest
-    data class Fit(val points: List<GeoPoint>) : CameraRequest
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -202,7 +210,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun choose(point: GeoPoint, name: String, region: String, remember: Boolean) {
         if (remember) db { remember(RecentSearch(name, region, point.lat, point.lon)) }
         when (searchTarget) {
-            SearchTarget.ROUTE_STOP -> addStop(point, name)
+            SearchTarget.ROUTE_POINT, SearchTarget.ROUTE_COORDINATES -> placeDraft(point, name, fly = true)
             else -> show(point, name, region)
         }
         searchTarget = null
@@ -218,7 +226,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var roadPath by mutableStateOf<List<GeoPoint>>(emptyList())
     var routing by mutableStateOf(false)
     var routeError by mutableStateOf<String?>(null)
-    var routeName by mutableStateOf("My route")
+    /** A name the user gave; otherwise [routeTitle] describes the route. */
+    var routeName by mutableStateOf("")
+    val routeTitle: String get() = routeName.ifBlank {
+        when {
+            travelMode == TravelMode.AREA -> "Around $areaName"
+            stops.size < 2 -> "My route"
+            else -> "${stops.first().name.take(40)} to ${stops.last().name.take(40)}"
+        }
+    }
     private var routeJob: Job? = null
 
     private fun defaultSpeed(mode: TravelMode) = mode.kmh?.let { it / 3.6 } ?: settings.value.speedMps
@@ -235,8 +251,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     } }
     val routeLength: Double by derivedStateOf { routeLine.zipWithNext().sumOf { (a, b) -> Geo.distance(a, b) } }
     private val hasLine by derivedStateOf { routeLine.any { it != routeLine.first() } }
-    val areaCenter: GeoPoint? get() = stops.lastOrNull()?.point ?: settings.value.selection?.point
-    val areaName: String get() = stops.lastOrNull()?.name ?: settings.value.selection?.name ?: ""
+    val areaCenter: GeoPoint? get() = stops.lastOrNull()?.point
+    val areaName: String get() = stops.lastOrNull()?.name ?: ""
     val canStartRoute get() = if (travelMode == TravelMode.AREA) areaCenter != null
         else !routing && hasLine && (!needsRoads || roadActive)
 
@@ -256,7 +272,209 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (s.running && (s.mode == com.larpgps.app.sim.Mode.ROUTE || s.mode == com.larpgps.app.sim.Mode.AREA)) larp.simulator.setSpeed(routeSpeed)
     }
 
-    fun addStop(point: GeoPoint, name: String) = updateStops(stops + Stop(point, name))
+    /** Adds a point at the end, unless it repeats the last one. */
+    fun addStop(point: GeoPoint, name: String) {
+        if (stops.lastOrNull()?.let { samePlace(it.point, point) } == true) return
+        updateStops(stops + Stop(point, name))
+    }
+
+    private fun samePlace(a: GeoPoint, b: GeoPoint) = Geo.distance(a, b) < 10
+
+    val hasRoute get() = if (travelMode == TravelMode.AREA) stops.isNotEmpty() else stops.size >= 2
+    /** Imported and recorded tracks are played as they are, not edited point by point. */
+    val isTrack get() = stops.size > 30
+
+    /** Lettered points for the map: A, 1, 2, ..., B. */
+    val markers: List<Pair<String, GeoPoint>> get() = when {
+        stops.isEmpty() -> emptyList()
+        travelMode == TravelMode.AREA -> listOf("" to stops.last().point)
+        isTrack -> listOf("A" to stops.first().point, "B" to stops.last().point)
+        else -> stops.mapIndexed { i, s -> (if (i == 0) "A" else if (i == stops.lastIndex) "B" else "$i") to s.point }
+    }
+
+    // Guided planning. It only ever edits the route: the simulation and the map pin are never touched.
+
+    /** The open page of the guided flow, or null when it is closed. */
+    var plan by mutableStateOf<PlanStep?>(null)
+        private set
+    /** The place under the movable marker, not yet confirmed. */
+    var draft by mutableStateOf<Stop?>(null)
+        private set
+    var planError by mutableStateOf<String?>(null)
+    var locating by mutableStateOf(false)
+        private set
+    /** Changing one point of a finished route, so confirming returns to the preview. */
+    var planEditing by mutableStateOf(false)
+        private set
+    private var editIndex = -1
+    private var laterEnd: Stop? = null
+    private var viewing = false
+    private var origin = Tab.ROUTES
+    private var undo: (() -> Unit)? = null
+    private var draftJob: Job? = null
+
+    val draftLabel: String get() = when (plan) {
+        PlanStep.START -> "A"
+        PlanStep.DESTINATION -> "B"
+        PlanStep.STOP -> "${if (editIndex > 0) editIndex else stops.lastIndex.coerceAtLeast(1)}"
+        else -> ""
+    }
+    /** Confirmed points to keep in sight while another one is chosen. */
+    val otherMarkers: List<Pair<String, GeoPoint>> get() = when (plan) {
+        PlanStep.START -> if (stops.size >= 2) markers.drop(1) else emptyList()
+        PlanStep.DESTINATION -> if (stops.size >= 2) markers.dropLast(1) else markers
+        PlanStep.STOP -> markers.filterIndexed { i, _ -> i != editIndex }.let { all -> if (editIndex > 0) all else listOf(all.first(), all.last()) }
+        else -> emptyList()
+    }
+
+    /** Opens the flow for a new route, optionally with the destination already known. */
+    fun newRoute(end: Stop? = null) = begin(PlanStep.START, if (travelMode == TravelMode.AREA) TravelMode.DRIVE else travelMode, end)
+
+    fun newArea() = begin(PlanStep.CENTER, TravelMode.AREA, null)
+
+    private fun begin(step: PlanStep, mode: TravelMode, end: Stop?) {
+        val oldStops = stops; val oldPath = roadPath; val oldMode = travelMode; val oldSpeed = routeSpeed; val oldName = routeName; val oldRoads = customRoads
+        undo = {
+            stops = oldStops; roadPath = oldPath
+            travelMode = oldMode; routeSpeed = oldSpeed; routeName = oldName; customRoads = oldRoads
+            update { it.copy(travelMode = oldMode) }
+        }
+        origin = tab; viewing = false; planEditing = false; laterEnd = end
+        stops = emptyList(); roadPath = emptyList(); routeName = ""
+        if (mode != travelMode) chooseMode(mode)
+        routeJob?.cancel(); routing = false; routeError = null
+        open(step, null)
+    }
+
+    private fun open(step: PlanStep, place: Stop?) {
+        draftJob?.cancel(); locating = false
+        plan = step; draft = place; planError = null; follow = false
+        if (place != null) camera = CameraRequest.To(place.point)
+    }
+
+    /** Shows the finished route on the map with its controls. */
+    fun viewRoute() { viewing = true; origin = Tab.ROUTES; showPreview() }
+
+    private fun showPreview() {
+        draftJob?.cancel(); locating = false
+        planEditing = false; editIndex = -1; draft = null; planError = null; follow = false
+        plan = PlanStep.PREVIEW
+    }
+
+    /** Changes the point at [index] from the preview. */
+    fun editPoint(index: Int) {
+        if (isTrack) return
+        planEditing = true
+        editIndex = index
+        open(when { travelMode == TravelMode.AREA -> PlanStep.CENTER; index == 0 -> PlanStep.START; index == stops.lastIndex -> PlanStep.DESTINATION; else -> PlanStep.STOP }, stops[index])
+    }
+
+    /** Swaps a point with its neighbour. */
+    fun moveStop(index: Int, by: Int) {
+        val list = stops.toMutableList()
+        val other = index + by
+        if (other !in list.indices) return
+        list[index] = stops[other]; list[other] = stops[index]
+        updateStops(list)
+    }
+
+    fun addStopOnMap() { planEditing = true; editIndex = -1; open(PlanStep.STOP, null) }
+
+    fun removeStop(index: Int) = updateStops(stops.filterIndexed { i, _ -> i != index })
+
+    /** Puts the movable marker at [point]. Nothing is decided until it is confirmed. */
+    fun placeDraft(point: GeoPoint, name: String? = null, fly: Boolean = false) {
+        if (plan == null || plan == PlanStep.PREVIEW || !point.isValid) return
+        draftJob?.cancel(); locating = false
+        planError = null
+        draft = Stop(point, name ?: "Pinned place")
+        if (fly) camera = CameraRequest.To(point, 14.0)
+        if (name == null) draftJob = viewModelScope.launch {
+            delay(350)
+            val place = runCatching { larp.net.reverse(point) }.getOrNull() ?: return@launch
+            if (draft?.point == point) draft = Stop(point, place.name)
+        }
+    }
+
+    fun placeAtMyLocation() {
+        draftJob?.cancel()
+        planError = null; locating = true
+        draftJob = viewModelScope.launch {
+            val simulated = larp.simulator.state.value.running
+            val here = larp.currentLocation()
+            locating = false
+            if (here == null) planError = "Your location could not be found. Check that Location is on, or tap the map instead."
+            else placeDraft(here, if (simulated) "Current simulated place" else "My location", fly = true)
+        }
+    }
+
+    /** Accepts the marker and moves on. Returns false, with a reason in [planError], if it cannot be used. */
+    fun confirmDraft(): Boolean {
+        val place = draft ?: return false
+        val step = plan ?: return false
+        val list = stops.toMutableList()
+        val index = when (step) {
+            PlanStep.START -> { if (list.isEmpty()) list += place else list[0] = place; 0 }
+            PlanStep.DESTINATION -> { if (list.size < 2) list += place else list[list.lastIndex] = place; list.lastIndex }
+            PlanStep.STOP -> if (editIndex > 0) { list[editIndex] = place; editIndex } else { list.add(list.lastIndex, place); list.lastIndex - 1 }
+            PlanStep.CENTER -> { list.clear(); list += place; 0 }
+            PlanStep.PREVIEW -> return false
+        }
+        if (step != PlanStep.CENTER) listOf(index - 1, index + 1).mapNotNull { n -> list.getOrNull(n)?.takeIf { samePlace(it.point, place.point) }?.let { n } }.firstOrNull()?.let { n ->
+            planError = "This is the same place as your " + (if (n == 0) "starting location" else if (n == list.lastIndex) "destination" else "stop $n") + ". Choose somewhere else."
+            return false
+        }
+        if (list != stops) updateStops(list)
+        if (step == PlanStep.START && !planEditing) open(PlanStep.DESTINATION, laterEnd ?: stops.drop(1).lastOrNull()) else showPreview()
+        return true
+    }
+
+    /** One page back. Points chosen so far are kept. */
+    fun planBack() {
+        when {
+            planEditing -> showPreview()
+            plan == PlanStep.PREVIEW -> if (viewing || isTrack) closePlan() else if (travelMode == TravelMode.AREA) open(PlanStep.CENTER, stops.last()) else { laterEnd = null; open(PlanStep.DESTINATION, stops.last()) }
+            plan == PlanStep.DESTINATION -> { laterEnd = draft; open(PlanStep.START, stops.first()) }
+            else -> cancelPlan()
+        }
+    }
+
+    /** Leaves the flow. An unfinished route is dropped and the previous one comes back. */
+    fun cancelPlan() {
+        if (planEditing) return showPreview()
+        if (!hasRoute) { routeJob?.cancel(); routing = false; routeError = null; undo?.invoke(); closePlan(); tab = origin; if (needsRoads && !roadActive) requestRoad() } else closePlan()
+    }
+
+    private fun closePlan() {
+        draftJob?.cancel(); locating = false
+        plan = null; draft = null; planError = null; planEditing = false; laterEnd = null; undo = null
+        tab = Tab.ROUTES
+    }
+
+    /** Puts back a route removed with [removeRoute], or null once the offer has passed. */
+    var restoreRoute by mutableStateOf<(() -> Unit)?>(null)
+        private set
+    private var restoreJob: Job? = null
+
+    /** Clears the route at the user's request and offers to take that back for a few seconds. */
+    fun removeRoute() {
+        val oldStops = stops; val oldRoad = roadPath; val oldName = routeName
+        clearRoute()
+        restoreRoute = {
+            restoreJob?.cancel(); restoreRoute = null
+            routeJob?.cancel(); routing = false; routeError = null
+            stops = oldStops; roadPath = oldRoad; routeName = oldName
+            if (needsRoads && !roadActive) requestRoad()
+        }
+        restoreJob?.cancel()
+        restoreJob = viewModelScope.launch { delay(6000); restoreRoute = null }
+    }
+
+    fun clearRoute() {
+        restoreJob?.cancel(); restoreRoute = null
+        updateStops(emptyList()); routeName = ""
+        plan = null; draft = null; planEditing = false
+    }
 
     fun updateStops(value: List<Stop>) {
         stops = value.take(Gpx.MAX_POINTS)
@@ -278,9 +496,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val road = network ?: return
         if (stops.size < 2) return
         if (stops.size > 25) { routeError = "Road routing supports up to 25 points."; return }
+        routing = true
         routeJob = viewModelScope.launch {
-            delay(500)
-            routing = true
+            delay(400)
             try {
                 roadPath = larp.net.route(stops.map { it.point }, road)
             } catch (e: CancellationException) {
@@ -292,16 +510,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun preview() {
-        follow = false
-        val center = areaCenter
-        camera = if (travelMode == TravelMode.AREA && center != null) {
-            val r = settings.value.areaRadius.toDouble()
-            CameraRequest.Fit(listOf(0.0, 90.0, 180.0, 270.0).map { Geo.destination(center, it, r) })
-        } else CameraRequest.Fit(routeLine)
-        tab = Tab.MAP
-    }
-
     fun startRoute() {
         if (!canStartRoute) { routeError = "Add a start and a destination."; return }
         val context = getApplication<Application>()
@@ -309,11 +517,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val mode = travelMode
             val center = areaCenter
             routeError = if (mode == TravelMode.AREA) {
-                if (center == null) "Choose a centre point first." else SimService.startArea(context, center, settings.value.areaRadius.toDouble(), routeName, routeSpeed)
+                if (center == null) "Choose a centre point first." else SimService.startArea(context, center, settings.value.areaRadius.toDouble(), routeTitle, routeSpeed)
             } else {
-                SimService.startRoute(context, RoutePath(routeLine), routeName, routeSpeed, if (mode == TravelMode.FLIGHT) FLIGHT_CRUISE_M else 0.0)
+                SimService.startRoute(context, RoutePath(routeLine), routeTitle, routeSpeed, if (mode == TravelMode.FLIGHT) FLIGHT_CRUISE_M else 0.0)
             }
-            if (routeError == null) { follow = true; larp.simulator.state.value.fix?.let { camera = CameraRequest.To(it.point, 15.0) } }
+            if (routeError == null) { closePlan(); tab = Tab.MAP; follow = true; larp.simulator.state.value.fix?.let { camera = CameraRequest.To(it.point, 15.0) } }
         }
     }
 
@@ -328,7 +536,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun current(): SavedRoute {
         val area = travelMode == TravelMode.AREA
         val points = if (area) listOfNotNull(areaCenter) else stops.map { it.point }
-        return SavedRoute(name = routeName, waypoints = points.encode(), roadPath = if (roadActive) roadPath.encode() else "",
+        return SavedRoute(name = routeTitle, waypoints = points.encode(), roadPath = if (roadActive) roadPath.encode() else "",
             speedMps = routeSpeed, mode = travelMode.name, radius = if (area) settings.value.areaRadius.toDouble() else 0.0)
     }
 
@@ -338,11 +546,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         db { save(route); toast = "Route saved to Library" }
     }
 
+    /** Saved and imported routes hold positions only, so their points get plain names. */
+    private fun named(points: List<GeoPoint>) = points.mapIndexed { i, p ->
+        Stop(p, if (i == 0) "Start" else if (i == points.lastIndex) "Destination" else "Stop $i")
+    }
+
     fun load(route: SavedRoute) {
         routeJob?.cancel()
         val points = route.waypoints.decodePoints()
         travelMode = TravelMode.entries.firstOrNull { it.name == route.mode } ?: TravelMode.STRAIGHT
-        stops = points.mapIndexed { i, p -> Stop(p, "Point ${i + 1}") }
+        stops = named(points)
         roadPath = route.roadPath.decodePoints()
         customRoads = travelMode == TravelMode.CUSTOM && roadPath.size >= 2
         routeName = route.name; routing = false; routeError = null
@@ -350,6 +563,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (route.radius > 0) update { it.copy(areaRadius = route.radius.toFloat()) }
         update { it.copy(travelMode = travelMode) }
         if (needsRoads && !roadActive) requestRoad()
+        viewRoute()
     }
 
     fun reverseRoute() {
@@ -419,7 +633,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         checkNotNull(resolver.openOutputStream(uri, "wt")) { "Cannot open file" }.use { it.write(text.toByteArray()) }
 
     fun exportGpx(uri: Uri) {
-        val name = routeName
+        val name = routeTitle
         val points = stops.map { it.point }
         val line = routeLine
         io("Export failed", { write(uri, Gpx.write(name, points, line)) }) { toast = "GPX exported" }
@@ -433,8 +647,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // A recorded track already has its own shape, so play it as drawn.
         travelMode = TravelMode.STRAIGHT; routeSpeed = settings.value.speedMps
         roadPath = emptyList(); routing = false; routeError = null
-        stops = track.points.mapIndexed { i, p -> Stop(p, "Point ${i + 1}") }
-        camera = CameraRequest.Fit(track.points)
+        stops = named(track.points)
+        viewRoute()
         toast = String.format(Locale.US, "Imported %d points", track.points.size)
     }
 
@@ -476,7 +690,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             clearSchedules(); clearFavorites(); clearFolders(); clearHistory(); clearRoutes(); clearSearches()
         }
         previous.clear(); undoDepth = 0
-        updateStops(emptyList())
+        clearRoute()
         update { it.copy(selection = null, camera = "") }
         toast = "Local data cleared"
     }

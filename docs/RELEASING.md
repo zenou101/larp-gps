@@ -8,7 +8,9 @@
    private and never commit it.
 5. Merge to `main`, push, then create the release:
 
-       gh release create v1.2.0 dist/LarpGPS-v1.2.0.apk --target main --title "Larp GPS 1.2.0" --notes-file dist/release-notes-v1.2.0.md
+       gh release create vVERSION dist/LarpGPS-vVERSION.apk --target main --title "Larp GPS VERSION" --notes-file dist/release-notes-vVERSION.md
+
+The iPhone app counts a release as its own update only if an `.ipa` file is attached.
 
 Drafts and prereleases are not offered to users. The app finds a new release within a day, or at once with
 Settings > Updates > Check for updates. Version 1.1.0 and older have no update checker.

@@ -1,0 +1,5 @@
+# Direct dependencies. requirements.lock pins everything with hashes.
+pymobiledevice3==11.84.0
+defusedxml==0.7.1
+pywebview==6.2.1
+segno==1.6.6

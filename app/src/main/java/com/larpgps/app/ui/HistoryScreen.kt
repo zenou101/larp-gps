@@ -37,10 +37,10 @@ fun HistoryScreen(vm: MainViewModel, bottom: androidx.compose.ui.unit.Dp, header
                 Text(dates.format(Date(e.startedAt)) + if (e.durationMs > 0) " · ${formatDuration(e.durationMs / 1000)}" else "",
                     color = Muted, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ vm.show(e.point, e.name) }) { Text("Revisit", color = AccentLight) }
+                    TextButton({ vm.show(e.point, e.name) }) { Text("View on map", color = AccentLight) }
                     TextButton({ favorite = Favorite(name = e.name, lat = e.lat, lon = e.lon) }) { Text("Save", color = AccentLight) }
                     Spacer(Modifier.weight(1f))
-                    IconButton({ vm.db { delete(e) } }) { Icon(Icons.Trash, "Delete entry", Modifier.size(19.dp), Muted) }
+                    IconButton({ vm.db { delete(e) } }) { Icon(Icons.Trash, "Delete ${e.name} from history", Modifier.size(19.dp), Muted) }
                 }
             }
         }

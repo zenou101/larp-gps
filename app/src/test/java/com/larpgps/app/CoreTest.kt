@@ -183,4 +183,13 @@ class GpxTest {
             assertThrows(it, IllegalArgumentException::class.java) { Gpx.parse(it.byteInputStream()) }
         }
     }
+
+    @Test fun aPathGrowsFromItsStartToItsEnd() {
+        val path = com.larpgps.app.core.RoutePath(listOf(com.larpgps.app.core.GeoPoint(0.0, 0.0), com.larpgps.app.core.GeoPoint(0.0, 1.0), com.larpgps.app.core.GeoPoint(1.0, 1.0)))
+        org.junit.Assert.assertEquals(listOf(path.points[0], path.points[0]), path.upTo(0.0))
+        val half = path.upTo(path.length * 0.75)
+        org.junit.Assert.assertEquals(3, half.size)
+        org.junit.Assert.assertEquals(0.5, half.last().lat, 0.01)
+        org.junit.Assert.assertEquals(path.points.last(), path.upTo(path.length).last())
+    }
 }

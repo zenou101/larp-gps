@@ -1,0 +1,8 @@
+// Signed distribution. The team and profile are passed in at build time and never stored here.
+#include "Shared.xcconfig"
+SUPPORTED_PLATFORMS = iphoneos
+CODE_SIGN_STYLE = Manual
+SWIFT_OPTIMIZATION_LEVEL = -O
+SWIFT_COMPILATION_MODE = wholemodule
+VALIDATE_PRODUCT = YES
+#include? "Local.xcconfig"
