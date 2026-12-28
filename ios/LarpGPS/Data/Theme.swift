@@ -41,7 +41,9 @@ struct Palette: Equatable, Sendable {
 
     static func blend(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
         func mix(_ shift: UInt32) -> UInt32 {
-            UInt32(min(max(Double(a >> shift & 255) * (1 - t) + Double(b >> shift & 255) * t, 0), 255)) << shift
+            let from = Double((a >> shift) & 255), to = Double((b >> shift) & 255)
+            let mixed: Double = from * (1 - t) + to * t
+            return UInt32(min(max(mixed, 0), 255)) << shift
         }
         return mix(16) | mix(8) | mix(0)
     }

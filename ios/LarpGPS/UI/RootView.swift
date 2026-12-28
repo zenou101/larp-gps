@@ -87,7 +87,14 @@ private struct MainView: View {
     private func map(_ safe: EdgeInsets) -> some View {
         let sim = app.simulator
         // On its side the phone shows the route panel next to the map instead of below it.
-        let preview = planner.step == .preview, beside = preview && height == .compact
+        let preview = planner.step == .preview, low = height == .compact, beside = preview && low
+        var top = safe.top, bottom = safe.bottom
+        if preview {
+            if !beside { top += 60; bottom += panel > 0 ? panel : 150 }
+        } else {
+            top += low ? 20 : 110
+            bottom += low ? 90 : 150
+        }
         var line = planner.line, markers = planner.markers, road = planner.roadReady
         var area = planner.mode == .area ? planner.stops.last.map { MapCanvas.Area(center: $0.point, radius: app.settings.areaRadius) } : nil
         if let step = planner.step, step != .preview {
@@ -106,7 +113,7 @@ private struct MainView: View {
             look: look, mapLook: app.settings.mapLook, pin: planning ? nil : app.settings.selection?.point, active: sim.fix?.point,
             markers: markers, draft: planner.draft.map { Marker(label: planner.draftLabel, point: $0.point) }, line: line, road: road, area: area,
             follow: app.follow && !planning && app.tab == .map,
-            top: safe.top + (beside ? 0 : preview ? 60 : height == .compact ? 20 : 110), bottom: beside ? safe.bottom : preview && panel > 0 ? panel + safe.bottom : safe.bottom + (height == .compact ? 90 : 150),
+            top: top, bottom: bottom,
             leading: beside ? safe.leading + RoutePreview.sideWidth : 0,
             camera: app.camera, tiles: app.settings.tiles,
             onTap: { point in

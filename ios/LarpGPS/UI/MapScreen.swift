@@ -29,8 +29,9 @@ struct MapScreen: View {
     private var upright: some View {
         let s = app.settings
         // Side by side when a column above the joystick would not fit, as on a small iPhone.
-        let count = 2.0 + (turned ? 1 : 0) + (s.showZoom ? 2 : 0)
-        let row = joystickShown && count * 54 + s.joystickSize + 380 > area.height
+        let count: Int = 2 + (turned ? 1 : 0) + (s.showZoom ? 2 : 0)
+        let needed: Double = Double(count * 54) + s.joystickSize + 380
+        let row = joystickShown && needed > Double(area.height)
         return VStack(spacing: 8) {
             header
             searchField

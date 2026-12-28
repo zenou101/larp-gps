@@ -77,6 +77,12 @@ struct DiagnosticsPage: View {
     }
 
     private var report: String {
-        (["Larp GPS diagnostic report"] + facts.map { "\($0.0): \($0.1)" } + [""] + checks.map { "[\($0.level.rawValue)] \($0.title): \($0.detail)" } + ["", "Recent errors:"] + (app.errors.isEmpty ? ["None"] : app.errors)).joined(separator: "\n")
+        var lines = ["Larp GPS diagnostic report"]
+        for fact in facts { lines.append("\(fact.0): \(fact.1)") }
+        lines.append("")
+        for check in checks { lines.append("[\(check.level.rawValue)] \(check.title): \(check.detail)") }
+        lines += ["", "Recent errors:"]
+        lines += app.errors.isEmpty ? ["None"] : app.errors
+        return lines.joined(separator: "\n")
     }
 }
