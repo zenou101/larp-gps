@@ -8,7 +8,14 @@ other app sees it. The app says so while a simulation runs.
 ## Other apps on the phone
 
 iOS has no public way for an app to change the location other apps receive. Android's mock location setting has no
-counterpart. Larp GPS therefore does not offer it, and does not use private interfaces or a jailbreak.
+counterpart. The app cannot do it alone, and does not use private interfaces or a jailbreak.
+
+## The whole iPhone, with Larp GPS Bridge
+
+[Larp GPS Bridge](../../bridge/README.md) is a separate Windows program. It uses Apple's developer services on an
+iPhone in Developer Mode, by cable or, after one setup by cable, over Wi-Fi. Pair the app with it under Settings,
+Whole iPhone, and what you start in Larp GPS moves the whole iPhone. Without Bridge everything stays inside the app.
+**This has not been tried on a real iPhone yet.** The findings are in [RESEARCH.md](../../bridge/docs/RESEARCH.md).
 
 ## With a computer (Apple's developer tools)
 
@@ -25,8 +32,6 @@ because Xcode ignores GPX tracks. Add it in Xcode through Simulate Location.
 Newer Xcode versions may offer location simulation through `devicectl`. This was only seen in a forum post and is not
 confirmed here.
 
-From Windows, the third-party project pymobiledevice3 describes the same developer feature. It was not tested, its
-Windows support is not confirmed, and Larp GPS neither includes nor needs it.
-
-iOS marks positions that come from developer tools (`isSimulatedBySoftware`). Larp GPS shows a notice when Recentre
-receives one, and never tries to hide the mark.
+iOS can mark positions that come from software (`isSimulatedBySoftware`). Larp GPS shows a notice when Recentre receives
+a marked one, and never tries to hide the mark. One [report on Apple's forum](https://developer.apple.com/forums/thread/803179)
+says the mark was missing with another tool, so do not count on it.

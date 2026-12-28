@@ -72,7 +72,7 @@ struct DiagnosticsPage: View {
             DiagnosticCheck(title: "Notifications", detail: alerts == .authorized || alerts == .provisional ? "Allowed, for scheduled routes" : alerts == .notDetermined ? "Asked for with your first schedule" : "Off, so scheduled routes cannot alert you",
                             level: alerts == .denied ? .warn : .pass, fixable: alerts == .denied),
             DiagnosticCheck(title: "Simulation", detail: sim.running ? "\(sim.mode.rawValue), \(sim.status == .paused ? "paused" : "running"), every \(Int(app.settings.updateMs)) ms" : "Not running", level: .info),
-            DiagnosticCheck(title: "Whole-phone location", detail: "Not possible for an app on iPhone", level: .info),
+            DiagnosticCheck(title: "Whole-phone location", detail: app.bridge.summary, level: app.bridge.state == .waiting ? .warn : .info),
         ]
     }
 

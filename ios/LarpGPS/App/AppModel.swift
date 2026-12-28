@@ -25,6 +25,7 @@ final class AppModel {
     let store: Store
     let simulator = Simulator()
     let planner: Planner
+    let bridge: BridgeLink
     let updater = Updater()
     /// The model behind the running app, for shortcuts and notifications.
     static weak var current: AppModel?
@@ -60,8 +61,9 @@ final class AppModel {
     @ObservationIgnored private var naming: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
 
-    init(store: Store = .standard) {
+    init(store: Store = .standard, vault: PairingVault = PairingVault()) {
         self.store = store
+        bridge = BridgeLink(simulator: simulator, vault: vault)
         settings = store.loadSettings()
         places = store.load([SavedPlace].self, "places") ?? []
         routes = store.load([SavedRoute].self, "routes") ?? []
@@ -74,6 +76,8 @@ final class AppModel {
         planner.app = self
         planner.adopt(settings)
         simulator.onEnd = { [weak self] seconds, byTimer in self?.ended(seconds, byTimer) }
+        bridge.log = { [weak self] in self?.log("Bridge", $0) }
+        bridge.tell = { [weak self] in self?.toast = $0 }
         applyToSimulator()
         // Open where the map was left.
         let last = settings.camera.split(separator: ",").compactMap { Double($0) }
@@ -297,6 +301,7 @@ final class AppModel {
         previous = []; undoOffered = false
         folders = []; errors = []
         places = []; routes = []; history = []; recent = []
+        bridge.forget()
         store.clear()
         settings.selection = nil
         settings.camera = ""

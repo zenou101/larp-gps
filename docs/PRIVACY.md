@@ -28,4 +28,10 @@ The iPhone app follows the same rules: no accounts, analytics, advertising, trac
 • Apple Maps receives the map areas you view, your searches, and the coordinates of points you tap, to name them.
 • routing.openstreetmap.de receives your route points for road modes, as above.
 
+• Larp GPS Bridge, only if you pair your PC: it receives the places and routes you simulate, directly over your local network, encrypted. The pairing key stays in the iPhone's Keychain.
+
 Location permission is asked for only when you tap My location or Recentre. The app has no update check.
+
+## Larp GPS Bridge (Windows)
+
+No account, analytics, advertising, tracking or server. It stores the theme, the names of paired iPhones with a hash of their keys, and its own encrypted key. Places, routes and history are not stored. Map areas go to tiles.openfreemap.org, searches to photon.komoot.io, and the stops of road routes to routing.openstreetmap.de. The first connection to an iPhone downloads Apple's developer files from GitHub and asks Apple to sign them for that iPhone, which sends Apple the iPhone's chip identifiers. The keys that let a PC talk to an iPhone are kept by Apple's driver and, for Wi-Fi, in the `.pymobiledevice3` folder of your Windows account. Bridge never shows, sends or logs them.

@@ -12,7 +12,7 @@ struct LarpGPSApp: App {
         if ProcessInfo.processInfo.arguments.contains("-uiTesting") {
             let store = Store(folder: URL.temporaryDirectory.appending(path: "LarpGPS-UITests", directoryHint: .isDirectory))
             store.clear()
-            model = AppModel(store: store)
+            model = AppModel(store: store, vault: PairingVault(account: "ui-tests"))
             model.settings.updates.auto = false
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-uiSample") { model.fillWithSamples() }
@@ -29,8 +29,12 @@ struct LarpGPSApp: App {
     var body: some Scene {
         WindowGroup {
             RootView().environment(app)
+                .onOpenURL { url in
+                    if let code = PairingCode(url.absoluteString) { app.bridge.offer = code } else { app.toast = "This link is not a Bridge pairing code." }
+                }
         }
-        .onChange(of: phase) { _, now in
+        .onChange(of: phase, initial: true) { _, now in
+            if now == .active { app.bridge.appear() } else if now == .background { app.bridge.leave() }
             if now != .active { return app.saveNow() }
             app.reviewSchedules()
             Task {

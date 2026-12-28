@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum SettingsPage: String, Hashable { case appearance = "Appearance", map = "Map", simulation = "Simulation", joystick = "Joystick", privacy = "Privacy and data", limits = "What iPhone allows", help = "Help", diagnostics = "Diagnostics", updates = "Updates", about = "About" }
+private enum SettingsPage: String, Hashable { case appearance = "Appearance", map = "Map", simulation = "Simulation", joystick = "Joystick", privacy = "Privacy and data", bridge = "Whole iPhone", limits = "What iPhone allows", help = "Help", diagnostics = "Diagnostics", updates = "Updates", about = "About" }
 
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var app
@@ -18,6 +18,7 @@ struct SettingsScreen: View {
                 if app.simulator.running {
                     Card { LinkRow(title: "End the simulation", subtitle: "Stops everything at once", icon: "stop") { app.simulator.stop() } }
                 }
+                Card { link(.bridge, app.bridge.summary, "laptopcomputer.and.iphone") }
                 Card {
                     link(.limits, "In-app simulation and the whole phone", "iphone")
                     link(.privacy, nil, "lock.shield")
@@ -115,10 +116,11 @@ private struct SettingsDetail: View {
                     }
                 }
                 Text("iOS does not let apps draw a joystick over other apps.").font(.footnote).foregroundStyle(look.muted)
+            case .bridge: BridgePage()
             case .limits:
                 para("Inside Larp GPS", "The simulated position, routes, joystick and playback work fully on the map in this app. They pause when you leave the app or lock the iPhone, and carry on from the same spot.")
-                para("Other apps", "They keep seeing your real location. Apple provides no public way for an app to change it, and Larp GPS does not pretend to.")
-                para("The whole phone, for developers", "Xcode on a Mac can simulate a location on a connected iPhone in Developer Mode, or in Simulator. Use Export for Xcode in a route's options to get a file it can play. This needs the computer; the app cannot start it.")
+                para("Other apps", "On its own, Larp GPS cannot change what they see, because Apple provides no way for an app to do that. Larp GPS Bridge on a Windows PC can, using Apple's developer services on an iPhone in Developer Mode. See Whole iPhone.")
+                para("With a Mac", "Xcode on a Mac can simulate a location on a connected iPhone in Developer Mode, or in Simulator. Use Export for Xcode in a route's options to get a file it can play. This needs the computer; the app cannot start it.")
             case .privacy:
                 Card {
                     toggle("Keep history", "Simulated locations only", $app.settings.historyEnabled)
@@ -128,6 +130,7 @@ private struct SettingsDetail: View {
                 para("Stored on this iPhone", "Saved places, folders, routes, schedules, simulated history, recent searches and settings. They are left out of backups. Your real location is never recorded as history. If you use My location in a route you save, that point is saved with it.")
                 para("Apple Maps", "Apple receives the map areas you view, your searches, and the coordinates of points you tap, to name them.")
                 para("Road routes", "routing.openstreetmap.de receives your route points, including your real position if you choose My location as one. Straight line, flight and area modes send nothing.")
+                para("Larp GPS Bridge", "Only if you pair a PC: it receives the places and routes you simulate, directly over your own network and encrypted. The pairing key stays in this iPhone's Keychain.")
                 para("Update check", "api.github.com is asked for the newest Larp GPS release, at most once a day unless you press Check. No device details or location are included. You can turn it off under Updates.")
                 para("Your own satellite source", "If you set one, that provider receives the map areas you view in Satellite.")
                 para("Nothing else", "No accounts, analytics, advertising, tracking or server of our own.")
@@ -138,8 +141,8 @@ private struct SettingsDetail: View {
                     LinkRow(title: "Show the welcome pages again", icon: "arrow.counterclockwise") { app.settings.onboarded = false }
                 }
                 para("Start without opening the app first", "Larp GPS adds Start simulation and Stop simulation to the Shortcuts app and Siri. Put them on your Home Screen or on the Action button. They open Larp GPS and use your last chosen place.")
-                para("The marker stops moving", "iOS pauses the app when you leave it or lock the iPhone. Open Larp GPS again and it carries on from the same spot.")
-                para("Another app shows your real location", "That is expected: on iPhone the simulation works inside Larp GPS only.")
+                para("The marker stops moving", "iOS pauses the app when you leave it or lock the iPhone. Open Larp GPS again and it carries on from the same spot. With Bridge connected, the PC keeps the journey going.")
+                para("Another app shows your real location", "By itself the simulation works inside Larp GPS only. Pair Larp GPS Bridge under Whole iPhone to include other apps.")
                 para("A schedule did not start", "Schedules arrive as notifications, and the route starts when you tap one. Allow notifications for Larp GPS in iPhone Settings.")
                 para("Roads or search do not load", "Both need the internet. Coordinates, straight lines and saved routes work offline.")
             case .diagnostics: DiagnosticsPage()

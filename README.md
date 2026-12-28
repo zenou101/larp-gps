@@ -47,8 +47,11 @@ See `docs/THIRD_PARTY.md` and `docs/PRIVACY.md`.
 
 ## iPhone
 
-A separate native app is in `ios/`. It builds in GitHub Actions, has not run on a real iPhone, and simulates location only inside itself
-because iOS allows nothing more. See `ios/README.md`.
+A separate native app is in `ios/`. It builds in GitHub Actions and has not run on a real iPhone. By itself it simulates location only
+inside the app, because iOS allows nothing more. See `ios/README.md`.
+
+`bridge/` contains Larp GPS Bridge, a Windows program that moves the location of the whole iPhone through Apple's developer services.
+It is a separate program under the GPL and is not part of either app. See `bridge/README.md`.
 
 ## Verification status
 

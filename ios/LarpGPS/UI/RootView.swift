@@ -13,6 +13,10 @@ struct RootView: View {
         Group {
             if app.settings.onboarded { MainView() } else { Onboarding() }
         }
+        .alert("Pair with this PC?", isPresented: Binding(get: { app.bridge.offer != nil }, set: { if !$0 { app.bridge.offer = nil } })) {
+            Button("Pair") { if let code = app.bridge.offer { Task { await app.bridge.pair(code) } } }
+            Button("Cancel", role: .cancel) { app.bridge.offer = nil }
+        } message: { Text("Only continue if you made this code yourself in Larp GPS Bridge. The PC will receive the places and routes you simulate.") }
         .environment(\.look, look)
         .foregroundStyle(look.ink)
         .tint(look.accentLight)
@@ -56,7 +60,7 @@ private struct MainView: View {
         .alert("Start simulation?", isPresented: Binding(get: { app.pendingStart != nil }, set: { if !$0 { app.pendingStart = nil } })) {
             Button("Start") { let action = app.pendingStart; app.pendingStart = nil; action?() }
             Button("Cancel", role: .cancel) { app.pendingStart = nil }
-        } message: { Text("The simulated position moves inside Larp GPS only.") }
+        } message: { Text(app.bridge.state == .online && app.bridge.status?.ready == true ? "Bridge moves the location of the whole iPhone." : "The simulated position moves inside Larp GPS only.") }
         .onChange(of: planner.line) { fit() }
         .onChange(of: planner.stops) { fit() }
         .onChange(of: planner.step) { _, step in

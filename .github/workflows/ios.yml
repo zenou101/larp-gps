@@ -2,9 +2,9 @@ name: iOS
 
 on:
   push:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "bridge/larpbridge/*.py", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "bridge/larpbridge/*.py", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
       signed:
@@ -41,6 +41,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
+      # The unit tests also talk to the real Bridge code, with a pretend iPhone behind it.
+      - uses: actions/setup-python@v7
+        if: matrix.name == 'unit'
+        with: { python-version: "3.12" }
+      - name: Start Bridge
+        if: matrix.name == 'unit'
+        working-directory: bridge
+        run: |
+          python -m venv "$RUNNER_TEMP/bridge"
+          grep -E '^(cryptography|defusedxml)==' requirements.lock | tr -d ' \\' > "$RUNNER_TEMP/needs.txt"
+          "$RUNNER_TEMP/bridge/bin/pip" install -q -r "$RUNNER_TEMP/needs.txt"
+          nohup "$RUNNER_TEMP/bridge/bin/python" tests/serve_demo.py > "$RUNNER_TEMP/link.txt" 2> "$RUNNER_TEMP/bridge.err" &
+          for _ in $(seq 30); do grep -q larpgps "$RUNNER_TEMP/link.txt" && break; sleep 1; done
+          grep -q larpgps "$RUNNER_TEMP/link.txt" || { cat "$RUNNER_TEMP/bridge.err"; exit 1; }
+          echo "TEST_RUNNER_BRIDGE_LINK=$(cat "$RUNNER_TEMP/link.txt")" >> "$GITHUB_ENV"
       - name: Run the tests
         run: |
           set -o pipefail

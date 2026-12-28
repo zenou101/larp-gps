@@ -67,9 +67,9 @@ Folders are synchronised with Xcode: a new file in one of them joins the project
 
 ## Known limitations
 
-- The simulated position exists only inside this app. Other apps keep the real one.
+- By itself, the app simulates only inside itself. For the whole iPhone it needs [Larp GPS Bridge](../bridge/README.md) on a Windows PC.
 - A journey pauses when you leave the app or lock the phone, and carries on from the same spot.
-- iOS does not allow these Android features: changing the location of the whole phone, a joystick over other apps, a
+- iOS does not allow these Android features: changing the location of the whole phone without a computer, a joystick over other apps, a
   schedule that starts without a tap (you get a notification instead), and a Quick Settings tile (Shortcuts and Siri
   actions take its place). Apple manages the map cache, so there is no button to clear it.
 - Apple's map can be dark or light but not recoloured, so the "Themed" map is not purple.

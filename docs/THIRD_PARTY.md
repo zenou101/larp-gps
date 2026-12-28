@@ -17,6 +17,7 @@
 - FOSSGIS OSRM routing: at most one request per second, no heavy use. https://routing.openstreetmap.de/about.html
 - Sentinel-2 cloudless (2016 layer) by EOX IT Services GmbH, CC BY 4.0, contains modified Copernicus Sentinel data 2016 & 2017. https://s2maps.eu. Zoomed in close, this project's light style over OpenFreeMap tiles takes over.
 - iPhone app: maps, search and place names by Apple Maps (MapKit), road routes by FOSSGIS OSRM. It contains no third-party code.
+- Larp GPS Bridge (`bridge/`) is a separate program under GPL-3.0-or-later, because it contains pymobiledevice3. It also uses pywebview (BSD), segno (BSD), defusedxml (PSF), cryptography (Apache 2.0 or BSD) and MapLibre GL JS (BSD). Its download lists every component and licence.
 
 Full Apache 2.0 text: https://www.apache.org/licenses/LICENSE-2.0
 

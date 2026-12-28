@@ -1,0 +1,14 @@
+LARP GPS BRIDGE 0.1.0
+
+1. Unzip the whole folder. Do not run the program from inside the ZIP.
+2. Install "Apple Devices" from the Microsoft Store and open it once. It contains the iPhone driver.
+3. Open LarpGPS-Bridge.exe. It is not signed, so Windows may show a warning.
+4. Plug in the iPhone, unlock it, and follow the steps in the window.
+
+Needs Windows 10 or 11 (64-bit) and an iPhone with iOS 17.4 or newer. No administrator rights are needed.
+Do not use it while you navigate, drive or rely on your location, for example for emergency calls.
+
+This version has not been tested with a real iPhone yet. See docs/REAL_DEVICE_TEST.md in the source.
+
+Source code: https://github.com/zenou101/larp-gps
+Free software under the GNU GPL, version 3 or later. No warranty.

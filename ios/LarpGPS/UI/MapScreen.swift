@@ -58,8 +58,11 @@ struct MapScreen: View {
                 }
             }
             if sim.running {
-                Text("In-app simulation. Other apps keep seeing your real location.").font(.caption).foregroundStyle(look.muted).multilineTextAlignment(.center)
+                Text(app.bridge.driving ? "The whole iPhone uses this location, through Bridge." : app.bridge.pc?.on == true ? "In this app only. Bridge is not connected to this iPhone." : "In-app simulation. Other apps keep seeing your real location.").font(.caption).foregroundStyle(look.muted).multilineTextAlignment(.center)
                     .padding(.horizontal, 12).padding(.vertical, 6).glass(14, strong: true)
+            }
+            if app.bridge.runsAlone {
+                Pill(text: "Bridge is still simulating. Stop it", icon: "stop.fill", kind: .danger, wide: false) { app.bridge.stopAlone() }
             }
             if app.tour > 0 { Tour() }
             if app.undoOffered, app.canUndo, app.tour == 0 {
@@ -106,7 +109,7 @@ struct MapScreen: View {
         }
     }
 
-    private var statusText: String { switch app.simulator.status { case .idle: "Inactive"; case .active: "Active in app"; case .paused: "Paused" } }
+    private var statusText: String { switch app.simulator.status { case .idle: "Inactive"; case .active: app.bridge.driving ? "Active on iPhone" : "Active in app"; case .paused: "Paused" } }
     private var statusColor: Color { switch app.simulator.status { case .idle: look.muted; case .active: look.success; case .paused: look.warning } }
 }
 

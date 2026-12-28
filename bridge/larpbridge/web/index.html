@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline' 'unsafe-eval'; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; worker-src blob:; child-src blob:; connect-src https://tiles.openfreemap.org https://photon.komoot.io https://routing.openstreetmap.de">
+<title>Larp GPS Bridge</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="Map"></div>
+<aside class="glass" id="panel">
+  <header>
+    <img src="icon.png" alt="" width="34" height="34">
+    <div class="brand">larp<b>GPS</b> <span>Bridge</span></div>
+    <div class="pill" id="pill" role="status"></div>
+  </header>
+  <main id="page"></main>
+  <nav id="tabs" role="tablist"></nav>
+</aside>
+<div class="glass" id="transport" hidden>
+  <div class="now"><strong id="nowTitle"></strong><span id="nowText"></span><div class="bar"><i id="nowBar"></i></div></div>
+  <label class="speed" id="speedBox"><span id="speedText"></span><input id="speed" type="range" min="0" max="1000" aria-label="Speed"></label>
+  <button class="round" id="pause" aria-label="Pause"></button>
+  <button class="stop" id="stop"></button>
+</div>
+<div class="glass" id="stick" hidden aria-label="Joystick. Arrow keys work too."><i></i></div>
+<div id="toast" role="alert" hidden></div>
+<div id="cover" hidden><div class="glass card" role="dialog" aria-modal="true"></div></div>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
