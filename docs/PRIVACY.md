@@ -20,3 +20,12 @@ Requests go directly from your phone over HTTPS, and each provider sees your IP 
 • Google Play services receives simulated locations on this device so that apps using its location API see them.
 
 Offline, you can still enter coordinates and play straight-line or previously saved road routes. Map tiles appear only where already cached; there is no full offline map.
+
+## iPhone app
+
+The iPhone app follows the same rules: no accounts, analytics, advertising, tracking or server. Saved places, routes, simulated history, recent searches and settings stay on the iPhone and are left out of backups. A saved route that uses My location as a point contains that position.
+
+• Apple Maps receives the map areas you view, your searches, and the coordinates of points you tap, to name them.
+• routing.openstreetmap.de receives your route points for road modes, as above.
+
+Location permission is asked for only when you tap My location or Recentre. The app has no update check.

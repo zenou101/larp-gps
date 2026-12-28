@@ -1,0 +1,136 @@
+name: iOS
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: Also build a signed IPA (needs the signing secrets)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: ios
+
+jobs:
+  test:
+    name: Test in Simulator
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Run unit and UI tests
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -oE 'iPhone 1[0-9]( Pro)? \(' | head -1 | sed 's/ ($//')
+          echo "Using $DEVICE"
+          xcodebuild test -project LarpGPS.xcodeproj -scheme "LarpGPS Simulator" \
+            -destination "platform=iOS Simulator,name=$DEVICE" -resultBundlePath build/Tests.xcresult | xcbeautify --renderer github-actions
+      - name: Collect screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-results
+          path: |
+            ios/build/screenshots
+            ios/build/Tests.xcresult
+          if-no-files-found: ignore
+
+  package:
+    name: Build apps
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Simulator app (Apple silicon and Intel)
+        run: |
+          set -o pipefail
+          xcodebuild build -project LarpGPS.xcodeproj -scheme "LarpGPS Simulator" -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/sim ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO | xcbeautify --renderer github-actions
+          mkdir -p build/out
+          tar -czf build/out/LarpGPS-simulator.app.tar.gz -C build/sim/Build/Products/Simulator-iphonesimulator LarpGPS.app
+      - name: Unsigned device IPA
+        run: |
+          set -o pipefail
+          xcodebuild build -project LarpGPS.xcodeproj -scheme "LarpGPS Device" -destination "generic/platform=iOS" \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+          mkdir -p build/Payload
+          cp -R build/device/Build/Products/Device-iphoneos/LarpGPS.app build/Payload/
+          (cd build && zip -qry out/LarpGPS-unsigned.ipa Payload)
+          (cd build/out && shasum -a 256 * | tee SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-apps
+          path: ios/build/out
+          if-no-files-found: error
+
+  signed:
+    name: Signed IPA
+    if: github.event_name == 'workflow_dispatch' && inputs.signed
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      CERTIFICATE: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+      CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+      TEAM: ${{ secrets.IOS_TEAM_ID }}
+      METHOD: ${{ vars.IOS_EXPORT_METHOD || 'release-testing' }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Check that signing is configured
+        run: |
+          for name in CERTIFICATE CERTIFICATE_PASSWORD PROFILE TEAM; do
+            if [ -z "${!name}" ]; then echo "::error::The $name signing secret is missing. See ios/README.md."; exit 1; fi
+          done
+      - name: Build, sign and export
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYPASS=$(uuidgen)
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          echo "$PROFILE" | base64 --decode > "$RUNNER_TEMP/app.mobileprovision"
+          security create-keychain -p "$KEYPASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYPASS" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYPASS" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          PLIST=$(security cms -D -i "$RUNNER_TEMP/app.mobileprovision")
+          UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" /dev/stdin <<< "$PLIST")
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk 'NR==1 {print $2}')
+          DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$DIR"
+          cp "$RUNNER_TEMP/app.mobileprovision" "$DIR/$UUID.mobileprovision"
+          xcodebuild archive -project LarpGPS.xcodeproj -scheme "LarpGPS Distribution" -destination "generic/platform=iOS" -archivePath build/LarpGPS.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_IDENTITY="$IDENTITY" PROVISIONING_PROFILE_SPECIFIER="$UUID" | xcbeautify --renderer github-actions
+          cp Config/ExportOptions.plist build/ExportOptions.plist
+          /usr/libexec/PlistBuddy -c "Add :method string $METHOD" -c "Add :teamID string $TEAM" -c "Add :provisioningProfiles dict" \
+            -c "Add :provisioningProfiles:com.larpgps.app string $UUID" build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/LarpGPS.xcarchive -exportOptionsPlist build/ExportOptions.plist -exportPath build/signed
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-signed
+          path: ios/build/signed/*.ipa
+          if-no-files-found: error
+      - name: Remove signing files
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/app.mobileprovision"

@@ -1,0 +1,91 @@
+import XCTest
+
+/// Walks through the app as a user would and keeps a screenshot of every stage.
+final class FlowTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    @MainActor
+    private func enter(_ app: XCUIApplication, _ coordinates: String) {
+        app.buttons["Coordinates"].tap()
+        let field = app.textFields["search-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(coordinates)
+        let use = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Use these coordinates'")).firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        use.tap()
+    }
+
+    @MainActor
+    func testFromFirstLaunchToARunningRoute() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 20))
+        shot(app, "01-welcome")
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.staticTexts["What it does on iPhone"].waitForExistence(timeout: 5))
+        shot(app, "02-limits")
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.buttons["Start using Larp GPS"].waitForExistence(timeout: 5))
+        app.buttons["Start using Larp GPS"].tap()
+
+        XCTAssertTrue(app.buttons["tab-Routes"].waitForExistence(timeout: 10))
+        shot(app, "03-map")
+        app.buttons["tab-Routes"].tap()
+        let begin = app.buttons["Choose starting location"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 5))
+        shot(app, "04-routes-empty")
+        begin.tap()
+
+        XCTAssertTrue(app.buttons["Coordinates"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Confirm starting location"].exists)
+        enter(app, "48.8584, 2.2945")
+        XCTAssertTrue(app.buttons["Confirm starting location"].waitForExistence(timeout: 5))
+        shot(app, "05-start")
+        app.buttons["Confirm starting location"].tap()
+        sleep(1) // One page slides out while the next slides in.
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Where do you want to go?'")).firstMatch.waitForExistence(timeout: 5))
+        enter(app, "48.8606, 2.3376")
+        XCTAssertTrue(app.buttons["Confirm destination"].waitForExistence(timeout: 5))
+        shot(app, "06-destination")
+        app.buttons["Confirm destination"].tap()
+
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        // The road service is a free one and may be unreachable from the build machine.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: start)
+        if XCTWaiter().wait(for: [ready], timeout: 25) != .completed { app.buttons["Use a straight line instead"].tap() }
+        sleep(2)
+        shot(app, "07-preview")
+        start.tap()
+        XCTAssertTrue(app.buttons["Stop here"].waitForExistence(timeout: 10))
+        sleep(2)
+        shot(app, "08-running")
+        app.buttons["Stop here"].tap()
+        XCTAssertTrue(app.buttons["Stop simulation"].waitForExistence(timeout: 5))
+        app.buttons["Stop simulation"].tap()
+        XCTAssertTrue(app.buttons["Start simulation"].waitForExistence(timeout: 5))
+
+        app.buttons["tab-Routes"].tap()
+        shot(app, "09-route")
+        app.buttons["tab-Library"].tap()
+        shot(app, "10-library")
+        app.buttons["tab-Settings"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Appearance'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Pearl"].waitForExistence(timeout: 5))
+        shot(app, "11-appearance")
+        app.buttons["Pearl"].tap()
+        sleep(1)
+        shot(app, "12-pearl")
+    }
+}

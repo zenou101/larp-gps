@@ -45,6 +45,11 @@ Settings. Search: Photon. Road routing: FOSSGIS OSRM. These are free community s
 Updates: the GitHub releases of this repository.
 See `docs/THIRD_PARTY.md` and `docs/PRIVACY.md`.
 
+## iPhone
+
+A separate native app is in `ios/`. It has not been built or run yet, and it simulates location only inside itself
+because iOS allows nothing more. See `ios/README.md`.
+
 ## Verification status
 
 See `docs/TEST_REPORT.md`. Version 1.3.0 has not been run on a phone yet. To do that, use `docs/A55_TEST_CHECKLIST.md`.

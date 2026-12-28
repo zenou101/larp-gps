@@ -1,0 +1,8 @@
+// A physical iPhone, signed with your own (free or paid) Apple account through Xcode.
+#include "Shared.xcconfig"
+SUPPORTED_PLATFORMS = iphoneos
+CODE_SIGN_STYLE = Automatic
+SWIFT_OPTIMIZATION_LEVEL = -O
+ENABLE_TESTABILITY = YES
+// Create Local.xcconfig (ignored by git) with: DEVELOPMENT_TEAM = YOURTEAMID
+#include? "Local.xcconfig"

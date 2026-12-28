@@ -8,3 +8,11 @@ keystore.properties
 *.iml
 .kotlin/
 dist/
+
+# iOS
+ios/build/
+ios/Config/Local.xcconfig
+xcuserdata/
+*.p12
+*.mobileprovision
+*.ipa
