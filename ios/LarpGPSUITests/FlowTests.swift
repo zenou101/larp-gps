@@ -6,7 +6,7 @@ final class FlowTests: XCTestCase {
 
     @MainActor
     private func shot(_ app: XCUIApplication, _ name: String) {
-        let picture = XCTAttachment(screenshot: app.screenshot())
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
@@ -36,12 +36,24 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["What it does on iPhone"].waitForExistence(timeout: 60))
         shot(app, "02-limits")
         app.buttons["Continue"].tap()
-        XCTAssertTrue(app.buttons["Start using Larp GPS"].waitForExistence(timeout: 60))
-        app.buttons["Start using Larp GPS"].tap()
+        XCTAssertTrue(app.buttons["Show me how it works"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Skip the tutorial"].exists)
+        app.buttons["Show me how it works"].tap()
 
-        XCTAssertTrue(app.buttons["tab-Routes"].waitForExistence(timeout: 60))
-        shot(app, "03-map")
-        app.buttons["tab-Routes"].tap()
+        // The tutorial moves on only when each thing is really done.
+        XCTAssertTrue(app.staticTexts["Choose a place"].waitForExistence(timeout: 60))
+        sleep(1)
+        shot(app, "03-tutorial-choose")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).tap()
+        XCTAssertTrue(app.staticTexts["2 of 4"].waitForExistence(timeout: 60), "Choosing a place did not move the tutorial on")
+        shot(app, "03b-tutorial-start")
+        app.buttons["Start simulation"].tap()
+        XCTAssertTrue(app.staticTexts["3 of 4"].waitForExistence(timeout: 60), "Starting did not move the tutorial on")
+        shot(app, "03c-tutorial-stop")
+        app.buttons["Stop simulation"].tap()
+        XCTAssertTrue(app.staticTexts["Now try a route"].waitForExistence(timeout: 60), "Stopping did not move the tutorial on")
+        shot(app, "03d-tutorial-route")
+        app.buttons["Plan a route"].tap()
         let begin = app.buttons["Choose starting location"]
         XCTAssertTrue(begin.waitForExistence(timeout: 60))
         shot(app, "04-routes-empty")
@@ -67,6 +79,7 @@ final class FlowTests: XCTestCase {
         if XCTWaiter().wait(for: [ready], timeout: 60) != .completed { app.buttons["Use a straight line instead"].tap() }
         sleep(2)
         shot(app, "07-preview")
+        assertRouteVisible(app)
         // The last travel mode button once slipped underneath the speed slider.
         let more = app.buttons["More travel modes"], walking = app.buttons["Walking"]
         if more.exists, more.frame.minY > walking.frame.maxY { XCTAssertLessThanOrEqual(more.frame.maxY, app.sliders.firstMatch.frame.minY) }
@@ -137,7 +150,102 @@ final class FlowTests: XCTestCase {
             XCTAssertTrue(app.buttons[sign].waitForExistence(timeout: 60))
             sleep(1)
             shot(app, name)
-            app.navigationBars.buttons.firstMatch.tap()
+            // The open tab leads back, like the arrow at the top.
+            if page == "Updates" { app.buttons["tab-Settings"].tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        }
+
+        // The tutorial can be shown again, and skipping it leads back to the map.
+        app.buttons["tab-Settings"].tap()
+        let help = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Help'")).firstMatch
+        XCTAssertTrue(help.waitForExistence(timeout: 60))
+        for _ in 0..<4 where help.frame.maxY > app.buttons["tab-Settings"].frame.minY - 10 { app.swipeUp(velocity: .slow) }
+        help.tap()
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show the tutorial'")).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 60))
+        again.tap()
+        XCTAssertTrue(app.buttons["Skip tutorial"].waitForExistence(timeout: 60))
+        app.buttons["Skip tutorial"].tap()
+        XCTAssertTrue(app.buttons["Skip tutorial"].waitForNonExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Stop simulation"].waitForExistence(timeout: 60), "The app closed when the tutorial was skipped")
+    }
+
+    /// Start and destination lie on the open part of the map, not underneath the bar or the panel.
+    @MainActor
+    private func assertRouteVisible(_ app: XCUIApplication) {
+        let bar = app.buttons["Close preview"].frame, start = app.buttons["Start route"].frame, screen = app.windows.firstMatch.frame
+        let sideways = screen.width > screen.height
+        for name in ["Point A", "Point B"] {
+            let pin = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+            XCTAssertTrue(pin.waitForExistence(timeout: 60), "\(name) is not on the map")
+            let at = pin.frame
+            XCTAssertTrue(screen.contains(at), "\(name) at \(at) is off the screen \(screen)")
+            if sideways { XCTAssertGreaterThan(at.minX, start.maxX, "\(name) at \(at) is behind the panel") }
+            else { XCTAssertGreaterThan(at.minY, bar.maxY, "\(name) at \(at) is behind the bar"); XCTAssertLessThan(at.maxY, app.buttons["Add stop"].frame.minY, "\(name) at \(at) is behind the panel") }
+        }
+    }
+
+    /// Every named control must be whole on the screen and reachable by a finger.
+    @MainActor
+    private func assertReachable(_ app: XCUIApplication, _ names: [String], _ where_: String) {
+        let screen = app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1)
+        for name in names {
+            let button = app.buttons[name]
+            XCTAssertTrue(button.waitForExistence(timeout: 60), "\(name) is missing \(where_)")
+            XCTAssertTrue(screen.contains(button.frame), "\(name) at \(button.frame) is off the screen \(screen) \(where_)")
+            XCTAssertTrue(button.isHittable, "\(name) is covered \(where_)")
+        }
+    }
+
+    /// The phone on its side, very large text, and the joystick pushed by a finger.
+    @MainActor
+    func testSidewaysLargeTextAndJoystick() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let controls = ["Map style", "Recentre", "Zoom in", "Zoom out", "Hide joystick", "Location details", "Stop simulation", "Pause"]
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-uiSample"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Later"].waitForExistence(timeout: 60))
+        app.buttons["Later"].tap()
+        app.buttons["Start simulation"].tap()
+        assertReachable(app, controls, "upright")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        shot(app, "21-sideways-map")
+        assertReachable(app, controls, "sideways")
+        let stick = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Joystick'")).firstMatch
+        XCTAssertTrue(stick.waitForExistence(timeout: 60))
+        stick.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.2, thenDragTo: stick.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 1)
+        app.buttons["Location details"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Joystick ·'")).firstMatch.waitForExistence(timeout: 60), "Pushing the joystick did not move the position")
+        app.terminate()
+
+        // A planned route on its side: the panel stands next to the map.
+        app.launch()
+        app.buttons["tab-Library"].tap()
+        // The filter in the Library, not the tab of the same name.
+        app.buttons.matching(NSPredicate(format: "label == 'Routes' AND identifier != 'tab-Routes'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Open"].waitForExistence(timeout: 60), "The saved route is not listed")
+        app.buttons["Open"].tap()
+        assertReachable(app, ["Start route", "Close preview"], "in the sideways preview")
+        sleep(2)
+        shot(app, "22-sideways-route")
+        assertRouteVisible(app)
+        app.terminate()
+
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Later"].waitForExistence(timeout: 60))
+        app.buttons["Later"].tap()
+        app.buttons["Start simulation"].tap()
+        sleep(2)
+        shot(app, "23-large-map")
+        assertReachable(app, controls, "with large text")
+        for (tab, name) in [("Routes", "24-large-routes"), ("Library", "25-large-library"), ("Settings", "26-large-settings")] {
+            app.buttons["tab-\(tab)"].tap()
+            sleep(1)
+            shot(app, name)
         }
     }
 }

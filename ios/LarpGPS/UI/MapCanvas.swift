@@ -16,6 +16,8 @@ struct MapCanvas: UIViewRepresentable {
     /// Space covered by controls, so routes and Apple's legal label stay visible.
     var top: CGFloat
     var bottom: CGFloat
+    /// The same at the left edge, with the phone on its side.
+    var leading: CGFloat = 0
     var camera: CameraRequest?
     /// Address template of the user's own satellite tiles, or empty.
     var tiles: String
@@ -102,9 +104,9 @@ struct MapCanvas: UIViewRepresentable {
                 tiles?.maximumZ = 19
                 if let tiles { map.insertOverlay(tiles, at: 0, level: .aboveRoads) }
             }
-            if old?.top != new.top || old?.bottom != new.bottom {
+            if old?.top != new.top || old?.bottom != new.bottom || old?.leading != new.leading {
                 map.insetsLayoutMarginsFromSafeArea = false
-                map.layoutMargins = UIEdgeInsets(top: new.top, left: 14, bottom: new.bottom, right: 14)
+                map.layoutMargins = UIEdgeInsets(top: new.top, left: 14 + new.leading, bottom: new.bottom, right: 14)
             }
 
             if recolour || old?.pin != new.pin { pin = replace(pin, on: map, with: new.pin.map { Pin(.place, "", $0) }) }
@@ -208,7 +210,8 @@ struct MapCanvas: UIViewRepresentable {
                 guard !rect.isNull else { return }
                 let smallest = 800 * MKMapPointsPerMeterAtLatitude(points[0].lat)
                 let shown = rect.insetBy(dx: min(0, (rect.width - smallest) / 2), dy: min(0, (rect.height - smallest) / 2))
-                map.setVisibleMapRect(shown, edgePadding: UIEdgeInsets(top: view.top + 40, left: 36, bottom: view.bottom + 20, right: 36), animated: animated)
+                // The map adds this to its layout margins, which already keep clear of the bars and panels.
+                map.setVisibleMapRect(shown, edgePadding: UIEdgeInsets(top: 44, left: 22, bottom: 20, right: 22), animated: animated)
             }
         }
 

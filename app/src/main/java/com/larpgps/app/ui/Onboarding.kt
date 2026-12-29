@@ -151,7 +151,7 @@ fun Onboarding(vm: MainViewModel) {
                         else -> {
                             Done(passed)
                             Heading(if (passed) "Ready to go" else "Setup saved",
-                                if (passed) "Pick a place, press Start, and press Stop to come back."
+                                if (passed) "A short tutorial shows you how: you pick a place, start, stop, and learn where routes are."
                                 else "The check has not passed yet. You can look around now and finish from Settings › Setup and help.")
                         }
                     }
@@ -172,7 +172,8 @@ fun Onboarding(vm: MainViewModel) {
                 else -> "Allow notifications" to { if (Build.VERSION.SDK_INT >= 33) permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
             }
             6 -> if (passed) onward to ::next else (if (checking) "Checking…" else if (checks.isEmpty()) "Run check" else "Try again") to ::runCheck
-            7 -> "Start exploring" to { finish() }
+            // Without a passed check the tutorial would get stuck at Start.
+            7 -> if (passed) "Show me how it works" to { finish(tour = true) } else "Start exploring" to { finish() }
             else -> onward to ::next
         }
         Pill(label, Modifier.fillMaxWidth().widthIn(max = 520.dp), kind = Kind.PRIMARY, enabled = !checking) { action() }
@@ -180,7 +181,7 @@ fun Onboarding(vm: MainViewModel) {
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             if (step > 0 && !single) TextButton({ step-- }) { Text("Back", color = Muted) }
             if (step == 5) TextButton({ Device.appDetails(context) }) { Text("Open app settings", color = AccentLight) }
-            if (step == 7) TextButton({ finish(tour = true) }) { Text("Show me how", color = AccentLight) }
+            if (step == 7 && passed) TextButton({ finish() }) { Text("Skip the tutorial", color = Muted) }
             if (waiting && !single) TextButton(::next) { Text(if (step == 6) "Continue anyway" else "Do this later", color = Muted) }
         }
     }

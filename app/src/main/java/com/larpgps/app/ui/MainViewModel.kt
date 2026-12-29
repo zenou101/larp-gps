@@ -73,7 +73,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Page of the setup guide to show over the app, or null. Above 0 it is a single fix, not the whole guide. */
     var setupStep by mutableStateOf<Int?>(null)
 
-    /** Step of the short tour on the map; 0 when it is not running. */
+    /** Step of the hands-on tutorial on the map; 0 when it is not running. */
     var tour by mutableIntStateOf(0)
 
     fun checkForUpdates(manual: Boolean) {

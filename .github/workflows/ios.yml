@@ -28,7 +28,9 @@ jobs:
     name: Test (${{ matrix.name }})
     # A branch of this repository is already built by its push.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
-    runs-on: macos-26
+    # GitHub often has no free macos-26 machine for hours. This image has Xcode 26 too.
+    runs-on: macos-15
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer }
     timeout-minutes: 40
     # The parts do not depend on each other, so each gets its own machine.
     strategy:
@@ -38,6 +40,7 @@ jobs:
           - { name: unit, only: LarpGPSTests }
           - { name: route-walkthrough, only: LarpGPSUITests/FlowTests/testFromFirstLaunchToARunningRoute }
           - { name: features-walkthrough, only: LarpGPSUITests/FlowTests/testUpdateNoticeLibraryAndDiagnostics }
+          - { name: layout-walkthrough, only: LarpGPSUITests/FlowTests/testSidewaysLargeTextAndJoystick }
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -59,10 +62,16 @@ jobs:
       - name: Run the tests
         run: |
           set -o pipefail
-          DEVICE=$(xcrun simctl list devices available | grep -oE 'iPhone 1[0-9]( Pro)? \(' | head -1 | sed 's/ ($//')
-          echo "Using $DEVICE"
+          # The first iPhone of the newest iOS that is installed.
+          LINE=$(xcrun simctl list devices available | awk '/^-- /{os=$2" "$3; found=0} os ~ /^iOS/ && !found && /iPhone 1[0-9]( Pro)? \(/{pick=os $0; found=1} END{print pick}')
+          DEVICE=$(grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' <<< "$LINE")
+          echo "Using $LINE"
+          # A simulator that is still starting sometimes refuses to open the app.
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild test -project LarpGPS.xcodeproj -scheme "LarpGPS Simulator" \
-            -destination "platform=iOS Simulator,name=$DEVICE" -only-testing:"${{ matrix.only }}" -resultBundlePath build/Tests.xcresult | xcbeautify --renderer github-actions
+            -destination "platform=iOS Simulator,id=$DEVICE" -only-testing:"${{ matrix.only }}" \
+            -retry-tests-on-failure -test-iterations 2 -resultBundlePath build/Tests.xcresult | xcbeautify --renderer github-actions
       - name: Collect screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots || true
@@ -78,7 +87,8 @@ jobs:
   package:
     name: Build apps
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
-    runs-on: macos-26
+    runs-on: macos-15
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7

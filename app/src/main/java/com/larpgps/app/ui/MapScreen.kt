@@ -205,27 +205,31 @@ fun TimerChips(minutes: Int, modifier: Modifier = Modifier, onSelect: (Int) -> U
     }
 }
 
-/** A short hands-on tour: each step waits for the real action. */
+/** The hands-on tutorial: every step waits for the real action, and the last one leads on to routes. */
 @Composable
 private fun Tour(vm: MainViewModel, point: GeoPoint?, running: Boolean, modifier: Modifier) {
     val from = remember { point }
     LaunchedEffect(vm.tour, point, running) {
         when (vm.tour) {
-            1 -> if (point != null && point != from) vm.tour = 2
+            1 -> if (running) vm.tour = 3 else if (point != null && point != from) vm.tour = 2
             2 -> if (running) vm.tour = 3
-            3 -> if (!running) { vm.tour = 0; vm.toast = "That's it. Your real location is back." }
+            3 -> if (!running) vm.tour = 4
         }
     }
     val (title, text) = when (vm.tour) {
         1 -> "Choose a place" to "Tap anywhere on the map, or search at the top."
         2 -> "Start" to "Press Start simulation. Other apps will now see that place."
-        else -> "Go back to normal" to "Press Stop simulation and your real GPS returns."
+        3 -> "Go back to normal" to "Press Stop simulation and your real GPS returns."
+        else -> "Now try a route" to "Your real location is back. In Routes you choose a start and a destination, press Start route, and your location travels along the roads."
     }
     Column(modifier.fillMaxWidth().glass(22.dp, 0.97f).padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
-        Text("${vm.tour} of 3", color = AccentLight, style = MaterialTheme.typography.labelMedium)
+        Text("${vm.tour} of 4", color = AccentLight, style = MaterialTheme.typography.labelMedium)
         Text(title, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.titleMedium)
-        Text(text, color = Muted, style = MaterialTheme.typography.bodyMedium)
-        TextButton({ vm.tour = 0 }, Modifier.align(Alignment.End)) { Text("End tour", color = Muted) }
+        Text(text, Modifier.padding(end = 10.dp), color = Muted, style = MaterialTheme.typography.bodyMedium)
+        Row(Modifier.align(Alignment.End)) {
+            TextButton({ vm.tour = 0 }) { Text(if (vm.tour < 4) "Skip tutorial" else "Finish", color = Muted) }
+            if (vm.tour >= 4) TextButton({ vm.tour = 0; vm.tab = Tab.ROUTES }) { Text("Plan a route", color = AccentLight) }
+        }
     }
 }
 

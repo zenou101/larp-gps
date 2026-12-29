@@ -116,7 +116,10 @@ struct Badge: View {
     }
 }
 
-private struct RoutePreview: View {
+struct RoutePreview: View {
+    /// Width of the panel when it stands next to the map.
+    static let sideWidth: CGFloat = 380
+    @Environment(\.verticalSizeClass) private var height
     @Environment(AppModel.self) private var app
     @Environment(\.look) private var look
     @Binding var panel: CGFloat
@@ -126,6 +129,7 @@ private struct RoutePreview: View {
         let planner = app.planner
         let area = planner.mode == .area
         GeometryReader { space in
+            let beside = height == .compact
             VStack(spacing: 8) {
                 PlanBar(title: area ? "Your area" : planner.name.isEmpty ? PlanStep.preview.heading : planner.name, closeLabel: "Close preview", back: planner.back, close: planner.cancel)
                 Spacer(minLength: 0)
@@ -144,13 +148,13 @@ private struct RoutePreview: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { content = $0 }
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .frame(height: min(content, space.size.height * 0.5))
+                    .frame(height: min(content, beside ? max(space.size.height - 160, 80) : space.size.height * 0.5))
                     Pill(text: area ? "Start moving in this area" : "Start route", icon: "play.fill", kind: .primary) { planner.start() }
                         .disabled(!planner.canStart).padding(.horizontal, 16).padding(.bottom, 14)
                 }
                 .glass(30, strong: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panel = $0 }
-            }.frame(maxWidth: 560).frame(maxWidth: .infinity)
+            }.frame(maxWidth: beside ? Self.sideWidth : 560).frame(maxWidth: .infinity, alignment: beside ? .leading : .center)
         }.padding(.horizontal, 12).padding(.vertical, 6)
     }
 }

@@ -230,7 +230,22 @@ class ScreenTest {
         rule.runOnIdle { vm.activate(false) }
         await("Go back to normal")
         rule.runOnIdle { vm.stop() }
-        rule.waitUntil(5000) { shadowOf(Looper.getMainLooper()).idle(); vm.tour == 0 }
+        await("Now try a route")
+        rule.onNodeWithText("Plan a route").tap()
+        assertEquals(0, vm.tour)
+        assertEquals(Tab.ROUTES, vm.tab)
+    }
+
+    @Test fun tutorialCanBeSkippedAndNoticesAnEarlyStart() {
+        authorise()
+        map { app.settings.update { it.copy(selection = Selection(GeoPoint(1.0, 2.0), "Place")) } }
+        rule.runOnIdle { vm.tour = 1 }
+        rule.onNodeWithText("Choose a place").assertExists()
+        rule.runOnIdle { vm.activate(false) }
+        await("Go back to normal")
+        rule.onNodeWithText("Skip tutorial").tap()
+        assertEquals(0, vm.tour)
+        rule.runOnIdle { vm.stop() }
     }
 
     @Test fun updateCardWaitsForTheSimulationAndCanBeDismissed() {

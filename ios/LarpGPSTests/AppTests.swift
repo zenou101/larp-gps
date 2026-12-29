@@ -23,6 +23,31 @@ final class AppTests: XCTestCase {
         XCTFail("Timed out: \(why)")
     }
 
+    func testTutorialFollowsWhatTheUserDoes() {
+        let app = make()
+        app.startTour()
+        XCTAssertEqual(app.tab, .map)
+        app.followTour()
+        XCTAssertEqual(app.tour, 1)
+        app.settings.selection = Place(point: a, name: "Here")
+        app.followTour()
+        XCTAssertEqual(app.tour, 2)
+        app.simulator.start(at: a, name: "Here")
+        app.followTour()
+        XCTAssertEqual(app.tour, 3)
+        app.simulator.stop()
+        app.followTour()
+        XCTAssertEqual(app.tour, 4)
+        // Shown again later: the place already chosen does not count as done, but starting right away does.
+        app.startTour()
+        app.followTour()
+        XCTAssertEqual(app.tour, 1)
+        app.simulator.start(at: a, name: "Here")
+        app.followTour()
+        XCTAssertEqual(app.tour, 3)
+        app.simulator.stop()
+    }
+
     func testTheLicenceIsPartOfTheApp() {
         XCTAssertTrue(Project.licence.contains("Permission is hereby granted, free of charge"))
         XCTAssertTrue(Project.licence.contains("Copyright (c) 2026"))

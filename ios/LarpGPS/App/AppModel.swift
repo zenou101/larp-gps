@@ -40,14 +40,33 @@ final class AppModel {
     var schedules: [Schedule]
 
     var tab = Tab.map
+    /// Grows when the open tab is tapped again, which leads back to the start of its pages.
+    var reselected = 0
     var libraryTab = LibraryTab.places
     var camera: CameraRequest?
     var follow = true
     var search: SearchPurpose?
     var toast: String?
     var heading = 0.0
-    /// Step of the short tour on the map; 0 when it is not running.
+    /// Step of the hands-on tutorial on the map; 0 when it is not running.
     var tour = 0
+    private var tourPin: GeoPoint?
+
+    func startTour() {
+        tourPin = settings.selection?.point
+        tour = simulator.running ? 3 : 1
+        tab = .map
+    }
+
+    /// Moves the tutorial on once the user has really done what the step asks for.
+    func followTour() {
+        switch tour {
+        case 1 where simulator.running, 2 where simulator.running: tour = 3
+        case 1 where settings.selection != nil && settings.selection?.point != tourPin: tour = 2
+        case 3 where !simulator.running: tour = 4
+        default: break
+        }
+    }
     /// Set after a tap on the map, so an accidental one can be taken back.
     var undoOffered = false
     private var previous: [Place?] = []
