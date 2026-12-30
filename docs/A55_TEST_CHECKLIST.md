@@ -3,7 +3,7 @@
 No results are recorded for these yet. Tick them off; note anything that differs.
 
 ## Install and set up
-- [ ] Copy `LarpGPS-v1.3.0.apk` to the phone, open it in My Files, allow "Install unknown apps" for My Files.
+- [ ] Copy `LarpGPS-v1.4.0.apk` to the phone, open it in My Files, allow "Install unknown apps" for My Files.
 - [ ] Splash screen shows, then the setup wizard. The app does not close.
 - [ ] Developer options: Settings > About phone > Software information > tap Build number 7 times.
 - [ ] Developer options > Select mock location app > Larp GPS.
@@ -66,6 +66,12 @@ No results are recorded for these yet. Tick them off; note anything that differs
 - [ ] My location places the marker at your real position, also when permission was off before.
 - [ ] Nothing in Google Maps changes until Start route is pressed.
 - [ ] Set the phone's font to its largest size: no button text is cut off.
+
+## New in 1.4.0
+- [ ] Installing over 1.3.0 keeps places, routes, theme and settings.
+- [ ] Settings > Setup and help > Show the tutorial: each step moves on by itself when you choose a place, start and stop.
+- [ ] The last step's "Plan a route" opens Routes. "Skip tutorial" closes it at any step.
+- [ ] Settings > About > Open source: the licence texts open in Flight mode, and the links open the browser.
 
 ## Optional: instrumented tests (needs a PC and USB debugging)
 
