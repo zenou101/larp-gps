@@ -1,6 +1,6 @@
 # Test report, 1.4.0 (2026-12-29)
 
-The checks below ran on a PC. This version has not been tried on a phone yet. The owner tried 1.3.0 on a Galaxy A55 and
+The checks below ran on a PC. The owner has also tried this version. The owner tried 1.3.0 on a Galaxy A55 and
 reported that it "works perfectly"; that was a hands-on try, not a step-by-step run of the list at the end.
 
 | Check | Result |
