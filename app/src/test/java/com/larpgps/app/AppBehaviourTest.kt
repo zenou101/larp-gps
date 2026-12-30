@@ -143,11 +143,14 @@ class ServiceTest {
     @Test fun historyRecordsOneEntryPerDestination() {
         authorise()
         app.settings.update { it.copy(historyEnabled = true) }
+        fun entries() = kotlinx.coroutines.runBlocking { app.dao.history().first() }
         SimService.start(app, GeoPoint(10.0, 20.0), "Recorded")
-        idle(200)
+        // Saved on a background thread, so give it real time before the session ends.
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (entries().isEmpty() && System.nanoTime() < deadline) { idle(100); Thread.sleep(20) }
         app.simulator.stop()
         repeat(20) { idle(100); Thread.sleep(20) }
-        val entries = kotlinx.coroutines.runBlocking { app.dao.history().first() }
+        val entries = entries()
         assertEquals(listOf("Recorded"), entries.map { it.name })
     }
 }
